@@ -24,8 +24,8 @@ Tasks are checked off only after implementation and tests pass.
 ## Module 2: Authentication, RBAC Guards, Scoped API Keys & Audit Service
 - [x] Implement `guards/` (HttpOnly session cookie extractor, CSRF checks, `X-API-Key` extractor, `Admin`/`Manager`/`Operator` guards, rate limiting, security headers)
 - [x] Implement initial admin bootstrap and `services/audit.rs` calling `public.record_audit_event` transactionally
-- [ ] Implement `/api/v1/auth/*` (`/login`, `/logout`, `/me`) and `/api/v1/admin/*` (users and API keys)
-- [ ] Pass Module 2 unit and PostgreSQL security boundary integration tests
+- [x] Implement `/api/v1/auth/*` (`/login`, `/logout`, `/me`) and `/api/v1/admin/*` (users and API keys)
+- [x] Pass Module 2 unit and PostgreSQL security boundary integration tests
 
 ## Module 3: Catalog Engine, ACID Stock Ledger & Data Exchange (`data_io`)
 - [ ] Implement `services/catalog.rs` and `/api/v1/products/*` (SKU CRUD, encrypted notes, barcode `/lookup`)
@@ -82,3 +82,4 @@ Tasks are checked off only after implementation and tests pass.
 | `53b4443` | 2026-11-24 | `feat(backend): add crypto helpers for argon2id, aes-gcm, and api keys` |
 | `4122157` | 2026-11-25 | `feat(backend): add domain models, app state, and health endpoints` |
 | `3afb33e` | 2026-11-27 | `feat(backend): add audit service, admin bootstrap, and security guards` |
+| `055bfb2` | 2026-11-27 | `feat(backend): add auth, admin, and audit routes with hardened guards` |
