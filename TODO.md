@@ -28,7 +28,7 @@ Tasks are checked off only after implementation and tests pass.
 - [x] Pass Module 2 unit and PostgreSQL security boundary integration tests
 
 ## Module 3: Catalog Engine, ACID Stock Ledger & Data Exchange (`data_io`)
-- [ ] Implement `services/catalog.rs` and `/api/v1/products/*` (SKU CRUD, encrypted notes, barcode `/lookup`)
+- [x] Implement `services/catalog.rs` and `/api/v1/products/*` (SKU CRUD, encrypted notes, barcode `/lookup`)
 - [ ] Implement `services/ledger.rs` and `/api/v1/inventory/*` (idempotent stock movements and MWA valuation summary)
 - [ ] Implement `services/data_io.rs` and `/api/v1/data-io/*` (CSV and JSON import/export with formula escaping)
 - [ ] Implement seed runner and pass Module 3 unit and integration tests
@@ -83,3 +83,4 @@ Tasks are checked off only after implementation and tests pass.
 | `4122157` | 2026-11-25 | `feat(backend): add domain models, app state, and health endpoints` |
 | `3afb33e` | 2026-11-27 | `feat(backend): add audit service, admin bootstrap, and security guards` |
 | `055bfb2` | 2026-11-27 | `feat(backend): add auth, admin, and audit routes with hardened guards` |
+| `815074d` | 2026-12-01 | `test(backend): add HTTP security and rate-limit suite and close Module 2` |

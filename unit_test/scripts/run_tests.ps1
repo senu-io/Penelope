@@ -1,7 +1,7 @@
 param(
     [ValidateSet("backend", "frontend", "full")]
     [string]$Suite = "full",
-    [ValidateSet("", "unit", "role_boundaries", "roles", "db", "concurrency", "idempotency", "mwa", "ledger", "append_only", "services", "audit", "bootstrap", "health", "auth", "sessions", "rbac", "api_keys", "admin", "security", "rate_limit", "http")]
+    [ValidateSet("", "unit", "role_boundaries", "roles", "db", "concurrency", "idempotency", "mwa", "ledger", "append_only", "services", "audit", "bootstrap", "health", "auth", "sessions", "rbac", "api_keys", "admin", "security", "rate_limit", "catalog", "http")]
     [string]$Target = "",
     [switch]$Private,
     [string]$RepoRootOverride = ""
@@ -228,6 +228,13 @@ if ($Suite -in @("backend", "full")) {
                 Invoke-TestRunnerStep -Name "Rust Integration: HTTP Security & Rate Limiting (--test http_security_and_rate_limit)" -CountPattern 'test result: ok\.\s+(\d+)\s+passed' -Action {
                     Push-Location -LiteralPath (Join-Path $repoRoot "backend")
                     cargo test --test http_security_and_rate_limit -- --nocapture
+                    Pop-Location
+                }
+            }
+            if ([string]::IsNullOrWhiteSpace($Target) -or $Target -in @("catalog", "http")) {
+                Invoke-TestRunnerStep -Name "Rust Integration: HTTP Catalog & Encrypted Notes (--test http_catalog_and_notes)" -CountPattern 'test result: ok\.\s+(\d+)\s+passed' -Action {
+                    Push-Location -LiteralPath (Join-Path $repoRoot "backend")
+                    cargo test --test http_catalog_and_notes -- --nocapture
                     Pop-Location
                 }
             }

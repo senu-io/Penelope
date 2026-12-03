@@ -30,6 +30,7 @@ Run the test runner from the repository root:
 .\unit_test\scripts\run_tests.ps1 -Suite backend -Target rbac
 .\unit_test\scripts\run_tests.ps1 -Suite backend -Target admin
 .\unit_test\scripts\run_tests.ps1 -Suite backend -Target security
+.\unit_test\scripts\run_tests.ps1 -Suite backend -Target catalog
 
 # run frontend tests
 .\unit_test\scripts\run_tests.ps1 -Suite frontend
@@ -52,9 +53,10 @@ Database integration tests live in `backend/tests/`:
 - `tests/http_rbac_and_api_keys.rs`: Role permission matrix across `/admin/*` and `/audit-logs`, scoped API key creation, revocation, expiration, and creator deactivation checks.
 - `tests/http_admin_and_audit.rs`: User creation, update invariants, self/last-admin guards, immediate session invalidation, and Admin vs Manager audit log scoping.
 - `tests/http_security_and_rate_limit.rs`: HTTP security headers, explicit CORS allow-list, 2 MB body limit, cookie CSRF enforcement, and per-IP rate limiting.
+- `tests/http_catalog_and_notes.rs`: Categories & products CRUD, AES-256-GCM encrypted notes with role-scoped visibility, search/sort/pagination, and barcode/SKU `/lookup`.
 
 ## Notes
 
-- Supported `-Target` values (requires `-Suite backend`): `unit`, `role_boundaries` (`roles`), `db`, `concurrency` (`idempotency`), `mwa` (`ledger`, `append_only`), `services` (`bootstrap`), `audit` (runs both `db_services_audit_and_bootstrap` and `http_admin_and_audit`), `health`, `auth` (`sessions`), `rbac` (`api_keys`), `admin`, `security` (`rate_limit`), and `http`.
+- Supported `-Target` values (requires `-Suite backend`): `unit`, `role_boundaries` (`roles`), `db`, `concurrency` (`idempotency`), `mwa` (`ledger`, `append_only`), `services` (`bootstrap`), `audit` (runs both `db_services_audit_and_bootstrap` and `http_admin_and_audit`), `health`, `auth` (`sessions`), `rbac` (`api_keys`), `admin`, `security` (`rate_limit`), `catalog`, and `http`.
 - Test reports are written to `unit_test/reports/` and ignored by Git.
 - Any test target exiting with zero executed tests fails automatically.

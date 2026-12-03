@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod audit;
 pub mod auth;
+pub mod catalog;
 pub mod health;
 
 use crate::error::AppError;
@@ -21,6 +22,20 @@ pub fn build_router(state: AppState) -> Router {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
+        .route(
+            "/categories",
+            get(catalog::list_categories).post(catalog::create_category),
+        )
+        .route("/categories/:id", patch(catalog::update_category))
+        .route(
+            "/products",
+            get(catalog::list_products).post(catalog::create_product),
+        )
+        .route("/products/lookup", get(catalog::lookup_product))
+        .route(
+            "/products/:id",
+            get(catalog::get_product).patch(catalog::update_product),
+        )
         .route("/audit-logs", get(audit::list_audit_logs))
         .route(
             "/admin/users",
