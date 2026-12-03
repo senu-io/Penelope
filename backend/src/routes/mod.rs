@@ -3,6 +3,7 @@ pub mod audit;
 pub mod auth;
 pub mod catalog;
 pub mod health;
+pub mod ledger;
 
 use crate::error::AppError;
 use crate::guards::{build_cors_layer, rate_limit_middleware, security_headers_middleware};
@@ -36,6 +37,9 @@ pub fn build_router(state: AppState) -> Router {
             "/products/:id",
             get(catalog::get_product).patch(catalog::update_product),
         )
+        .route("/inventory/adjustments", post(ledger::record_adjustment))
+        .route("/inventory/ledger", get(ledger::list_ledger))
+        .route("/dashboard/summary", get(ledger::dashboard_summary))
         .route("/audit-logs", get(audit::list_audit_logs))
         .route(
             "/admin/users",

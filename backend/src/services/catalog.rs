@@ -6,6 +6,7 @@ use crate::models::{
     validate_movement_delta, validate_quantity, validate_unit_cost_eur, validate_unit_price_eur,
     BaseUnit, CategoryRecord, CategoryResponse, ProductRecord, ProductResponse,
 };
+use crate::services::ledger::{validate_movement_reason, validate_reference_code};
 use crate::services::{AuditEventInput, AuditService};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -18,7 +19,7 @@ use uuid::Uuid;
 pub const DEFAULT_CATALOG_LIMIT: i64 = 50;
 pub const MAX_CATALOG_LIMIT: i64 = 200;
 
-const PRODUCT_SELECT_COLUMNS: &str = r#"
+pub(crate) const PRODUCT_SELECT_COLUMNS: &str = r#"
     id,
     sku,
     barcode,
@@ -482,12 +483,18 @@ fn validate_and_normalize_product_filter(
         _ => SortDir::Asc,
     };
 
-    let search_pattern = filter
-        .search
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("%{}%", escape_ilike_pattern(s)));
+    let search_pattern = match filter.search.as_deref().map(str::trim) {
+        Some(s) if !s.is_empty() => {
+            if s.chars().count() > 200 || s.chars().any(char::is_control) {
+                return Err(AppError::validation(
+                    "INVALID_SEARCH_QUERY",
+                    "Search query cannot exceed 200 characters or contain control characters.",
+                ));
+            }
+            Some(format!("%{}%", escape_ilike_pattern(s)))
+        }
+        _ => None,
+    };
 
     Ok(NormalizedProductFilter {
         search_pattern,
@@ -766,7 +773,10 @@ impl CatalogService {
         raw_code: &str,
     ) -> Result<ProductResponse, AppError> {
         let trimmed = raw_code.trim();
-        if trimmed.is_empty() || trimmed.len() > 64 || trimmed.chars().any(char::is_control) {
+        if trimmed.is_empty()
+            || trimmed.chars().count() > 64
+            || trimmed.chars().any(char::is_control)
+        {
             return Err(AppError::validation(
                 "INVALID_LOOKUP_CODE",
                 "Lookup code must be between 1 and 64 characters.",
@@ -830,19 +840,12 @@ impl CatalogService {
                         )
                     })?;
                     let norm_cost = validate_unit_cost_eur(raw_cost)?;
-                    let reason = req
-                        .initial_reason
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or("Initial stock on product creation")
-                        .to_string();
-                    let reference_code = req
-                        .initial_reference_code
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .map(ToString::to_string);
+                    let reason = match req.initial_reason.as_deref().map(str::trim) {
+                        Some(raw) if !raw.is_empty() => validate_movement_reason(raw)?,
+                        _ => "Initial stock on product creation".to_string(),
+                    };
+                    let reference_code =
+                        validate_reference_code(req.initial_reference_code.as_deref())?;
                     Some((
                         req.idempotency_key.unwrap_or_else(Uuid::new_v4),
                         delta,
