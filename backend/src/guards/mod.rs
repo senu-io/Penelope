@@ -10,7 +10,7 @@ pub use auth::{
     AuthPrincipal, API_KEY_HEADER_NAME, SESSION_COOKIE_NAME,
 };
 pub use csrf::{verify_cookie_csrf, verify_login_origin};
-pub use extractors::{AppJson, AppPath, AppQuery};
+pub use extractors::{AppBytes, AppJson, AppPath, AppQuery};
 pub use rate_limit::{
     classify_rate_limit_group, client_ip_from_extensions, rate_limit_middleware, ClientIp,
     RateLimitGroup, RateLimiterState,

@@ -2,11 +2,13 @@ pub mod admin;
 pub mod audit;
 pub mod auth;
 pub mod catalog;
+pub mod data_io;
 pub mod health;
 pub mod ledger;
 
 use crate::error::AppError;
 use crate::guards::{build_cors_layer, rate_limit_middleware, security_headers_middleware};
+use crate::services::DATA_IO_MAX_IMPORT_BYTES;
 use crate::state::AppState;
 use axum::extract::DefaultBodyLimit;
 use axum::middleware::from_fn_with_state;
@@ -40,6 +42,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/inventory/adjustments", post(ledger::record_adjustment))
         .route("/inventory/ledger", get(ledger::list_ledger))
         .route("/dashboard/summary", get(ledger::dashboard_summary))
+        .route(
+            "/data-io/import/products",
+            post(data_io::import_products).layer(DefaultBodyLimit::max(DATA_IO_MAX_IMPORT_BYTES)),
+        )
+        .route("/data-io/export/:target", get(data_io::export_data))
         .route("/audit-logs", get(audit::list_audit_logs))
         .route(
             "/admin/users",

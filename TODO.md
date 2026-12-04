@@ -30,7 +30,7 @@ Tasks are checked off only after implementation and tests pass.
 ## Module 3: Catalog Engine, ACID Stock Ledger & Data Exchange (`data_io`)
 - [x] Implement `services/catalog.rs` and `/api/v1/products/*` (SKU CRUD, encrypted notes, barcode `/lookup`)
 - [x] Implement `services/ledger.rs` and `/api/v1/inventory/*` (idempotent stock movements and MWA valuation summary)
-- [ ] Implement `services/data_io.rs` and `/api/v1/data-io/*` (CSV and JSON import/export with formula escaping)
+- [x] Implement `services/data_io.rs` and `/api/v1/data-io/*` (CSV and JSON import/export with formula escaping)
 - [ ] Implement seed runner and pass Module 3 unit and integration tests
 
 ## Module 4: Frontend Shell, Design System, Auth & Operational Overview
@@ -85,3 +85,4 @@ Tasks are checked off only after implementation and tests pass.
 | `055bfb2` | 2026-11-27 | `feat(backend): add auth, admin, and audit routes with hardened guards` |
 | `815074d` | 2026-12-01 | `test(backend): add HTTP security and rate-limit suite and close Module 2` |
 | `c8a6e25` | 2026-12-03 | `feat(backend): add categories and product catalog engine with encrypted notes` |
+| `a5b0a14` | 2026-12-03 | `feat(backend): add ACID stock ledger and operational dashboard endpoints` |

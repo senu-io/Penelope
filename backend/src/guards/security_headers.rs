@@ -1,7 +1,8 @@
 use crate::state::AppState;
 use axum::extract::{Request, State};
 use axum::http::header::{
-    self, HeaderMap, HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE, RETRY_AFTER,
+    self, HeaderMap, HeaderName, HeaderValue, ACCEPT, CONTENT_DISPOSITION, CONTENT_TYPE,
+    RETRY_AFTER,
 };
 use axum::http::Method;
 use axum::middleware::Next;
@@ -75,7 +76,7 @@ pub fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {
             HeaderName::from_static("x-api-key"),
             HeaderName::from_static("idempotency-key"),
         ])
-        .expose_headers([RETRY_AFTER])
+        .expose_headers([RETRY_AFTER, CONTENT_DISPOSITION])
 }
 
 #[cfg(test)]
@@ -275,12 +276,14 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(actual_res.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(
-            actual_res
-                .headers()
-                .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
-                .unwrap(),
-            "retry-after"
-        );
+        let exposed = actual_res
+            .headers()
+            .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_ascii_lowercase();
+        assert!(exposed.contains("retry-after"));
+        assert!(exposed.contains("content-disposition"));
     }
 }

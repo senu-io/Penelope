@@ -293,13 +293,15 @@ async fn rate_limiter_enforces_auth_and_api_buckets_isolates_ips_and_exempts_hea
             .unwrap(),
         "http://localhost:5173"
     );
-    assert_eq!(
-        limited_res
-            .headers()
-            .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
-            .unwrap(),
-        "retry-after"
-    );
+    let exposed = limited_res
+        .headers()
+        .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_ascii_lowercase();
+    assert!(exposed.contains("retry-after"));
+    assert!(exposed.contains("content-disposition"));
     let retry_after: u64 = limited_res
         .headers()
         .get(header::RETRY_AFTER)

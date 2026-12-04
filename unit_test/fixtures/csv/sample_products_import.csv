@@ -1,0 +1,4 @@
+sku,barcode,name,description,category_code,base_unit,allow_fractional,bin_location,reorder_point,unit_price_eur,notes,initial_quantity,initial_unit_cost_eur,initial_reference_code,initial_reason
+FIX-BRG-001,890142510001,"Sealed Roller Bearing, 6204","High-load radial bearing, steel cage",BEARINGS,ea,false,A-01-01,20,34.50,"Supplier tier-1 discount 5%",50,18.250000,PO-FIX-001,Fixture initial stock
+FIX-OIL-002,890142510002,Synthetic Gear Oil ISO 220,Drum synthetic lubricant,LUBRICANTS,l,true,B-02-04,15.5,12.80,,42.75,6.400000,PO-FIX-002,Fixture bulk oil delivery
+FIX-FAS-003,,M8 Stainless Hex Bolt Pack,100-piece marine grade pack,FASTENERS,box,false,C-04-02,10,9.95,"Reorder lead time 14 days",0,,,

@@ -1,0 +1,33 @@
+[
+  {
+    "sku": "FIX-JSON-001",
+    "barcode": "890142520001",
+    "name": "Hydraulic Pressure Gauge 0-250 Bar",
+    "description": "Glycerin-filled stainless dial gauge",
+    "category_code": "HYDRAULICS",
+    "base_unit": "ea",
+    "allow_fractional": false,
+    "bin_location": "D-01-03",
+    "reorder_point": "5",
+    "unit_price_eur": "48.00",
+    "notes": "Calibrated batch #2026-Q4",
+    "initial_quantity": "12",
+    "initial_unit_cost_eur": "24.50",
+    "initial_reference_code": "PO-JSON-01",
+    "initial_reason": "JSON fixture opening balance"
+  },
+  {
+    "sku": "FIX-JSON-002",
+    "barcode": "890142520002",
+    "name": "EPDM Sealing Cord 6mm",
+    "description": "Continuous weather-resistant rubber cord",
+    "category_code": "SEALS",
+    "base_unit": "m",
+    "allow_fractional": true,
+    "bin_location": "D-02-01",
+    "reorder_point": "25.5",
+    "unit_price_eur": "3.20",
+    "initial_quantity": "120.5",
+    "initial_unit_cost_eur": "1.15"
+  }
+]
