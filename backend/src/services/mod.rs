@@ -3,6 +3,7 @@ pub mod bootstrap;
 pub mod catalog;
 pub mod data_io;
 pub mod ledger;
+pub mod seed;
 
 pub use audit::{
     AuditEventInput, AuditLogFilter, AuditLogPage, AuditService, AuditVisibilityScope,
@@ -25,3 +26,6 @@ pub use ledger::{
     CategoryValuationItem, DashboardSummaryResponse, LedgerEntryItem, LedgerListFilter,
     LedgerListPage, LedgerService, LowStockItem, StockAdjustmentRequest, StockAdjustmentResponse,
 };
+#[cfg(feature = "test-helpers")]
+pub use seed::seed_demo_warehouse_in_tx;
+pub use seed::{seed_demo_warehouse, SeedOutcome};

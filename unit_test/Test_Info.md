@@ -33,6 +33,7 @@ Run the test runner from the repository root:
 .\unit_test\scripts\run_tests.ps1 -Suite backend -Target catalog
 .\unit_test\scripts\run_tests.ps1 -Suite backend -Target dashboard
 .\unit_test\scripts\run_tests.ps1 -Suite backend -Target data_io
+.\unit_test\scripts\run_tests.ps1 -Suite backend -Target seed
 
 # run frontend tests
 .\unit_test\scripts\run_tests.ps1 -Suite frontend
@@ -57,10 +58,10 @@ Database integration tests live in `backend/tests/`:
 - `tests/http_security_and_rate_limit.rs`: HTTP security headers, explicit CORS allow-list, 2 MB body limit, cookie CSRF enforcement, and per-IP rate limiting.
 - `tests/http_catalog_and_notes.rs`: Categories & products CRUD, AES-256-GCM encrypted notes with role-scoped visibility, search/sort/pagination, and barcode/SKU `/lookup`.
 - `tests/http_ledger_and_dashboard.rs`: Atomic stock adjustments (`receive`, `dispatch`, `cycle_count`, `damage`), idempotency replay & `409` mismatch, archived-product guard, ledger filtering, and MWA `/dashboard/summary`.
-- `tests/http_data_io_and_seed.rs`: RFC 4180 CSV & JSON bulk product import (`dry_run`, row errors, 10 MB cap), formula-injection-safe CSV/JSON exports (`products`, `ledger`, role-scoped `audit`).
+- `tests/http_data_io_and_seed.rs`: RFC 4180 CSV & JSON bulk product import (`dry_run`, row errors, 10 MB cap), formula-injection-safe CSV/JSON exports (`products`, `ledger`, role-scoped `audit`), and uneven demo warehouse seed runner.
 
 ## Notes
 
-- Supported `-Target` values (requires `-Suite backend`): `unit`, `role_boundaries` (`roles`), `db`, `concurrency` (`idempotency`), `mwa` (`append_only`), `ledger` (runs both `db_mwa_and_append_only` and `http_ledger_and_dashboard`), `services` (`bootstrap`), `audit` (runs both `db_services_audit_and_bootstrap` and `http_admin_and_audit`), `health`, `auth` (`sessions`), `rbac` (`api_keys`), `admin`, `security` (`rate_limit`), `catalog`, `dashboard`, `data_io`, and `http`.
+- Supported `-Target` values (requires `-Suite backend`): `unit`, `role_boundaries` (`roles`), `db`, `concurrency` (`idempotency`), `mwa` (`append_only`), `ledger` (runs both `db_mwa_and_append_only` and `http_ledger_and_dashboard`), `services` (`bootstrap`), `audit` (runs both `db_services_audit_and_bootstrap` and `http_admin_and_audit`), `health`, `auth` (`sessions`), `rbac` (`api_keys`), `admin`, `security` (`rate_limit`), `catalog`, `dashboard`, `data_io` (`seed`), and `http`.
 - Test reports are written to `unit_test/reports/` and ignored by Git.
 - Any test target exiting with zero executed tests fails automatically.

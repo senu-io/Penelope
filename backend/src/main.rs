@@ -1,5 +1,7 @@
 use penelope_backend::config::AppConfig;
-use penelope_backend::services::{bootstrap_initial_admin, BootstrapOutcome};
+use penelope_backend::services::{
+    bootstrap_initial_admin, seed_demo_warehouse, BootstrapOutcome, SeedOutcome,
+};
 use penelope_backend::{routes, AppState};
 use std::net::SocketAddr;
 use std::process;
@@ -71,6 +73,49 @@ async fn main() {
         }
         Err(err) => {
             tracing::error!("initial admin bootstrap failed: {}", err);
+            process::exit(1);
+        }
+    }
+
+    match seed_demo_warehouse(
+        &state.db,
+        &state.config.keyring,
+        state.config.seed_demo_data,
+    )
+    .await
+    {
+        Ok(SeedOutcome::Disabled) => {}
+        Ok(SeedOutcome::SkippedExistingData {
+            existing_categories,
+            existing_products,
+        }) => {
+            tracing::info!(
+                "demo warehouse seed skipped (found {} categories, {} products)",
+                existing_categories,
+                existing_products
+            );
+        }
+        Ok(SeedOutcome::SkippedNoActor) => {
+            tracing::warn!(
+                "demo warehouse seed skipped (no active admin or manager user found to attribute movements)"
+            );
+        }
+        Ok(SeedOutcome::Seeded {
+            categories,
+            products,
+            movements,
+            encrypted_notes,
+        }) => {
+            tracing::info!(
+                "seeded uneven demo warehouse ({} categories, {} products, {} movements, {} encrypted notes)",
+                categories,
+                products,
+                movements,
+                encrypted_notes
+            );
+        }
+        Err(err) => {
+            tracing::error!("demo warehouse seed failed: {}", err);
             process::exit(1);
         }
     }

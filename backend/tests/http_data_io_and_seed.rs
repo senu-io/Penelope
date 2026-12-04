@@ -591,3 +591,155 @@ async fn export_ledger_and_audit_scoping_and_rbac() {
         .iter()
         .any(|i| i["entity_type"] == "auth"));
 }
+
+#[tokio::test]
+async fn seed_demo_warehouse_respects_disabled_and_existing_data_guards() {
+    use penelope_backend::services::{seed_demo_warehouse, SeedOutcome};
+
+    let (_owner_pool, app_pool) = common::setup_pools().await;
+    let cfg = common::test_app_config(false);
+
+    // disabled flag exits immediately without touching the database
+    let disabled = seed_demo_warehouse(&app_pool, &cfg.keyring, false)
+        .await
+        .expect("disabled seed succeeds");
+    assert_eq!(disabled, SeedOutcome::Disabled);
+
+    // ensure at least one category exists so enabled seed skips idempotently
+    let (_user_id, _cat_id) = common::seed_actor_and_category(&app_pool).await;
+
+    let skipped = seed_demo_warehouse(&app_pool, &cfg.keyring, true)
+        .await
+        .expect("idempotent skip succeeds");
+    match skipped {
+        SeedOutcome::SkippedExistingData {
+            existing_categories,
+            ..
+        } => assert!(existing_categories >= 1),
+        other => panic!("expected SkippedExistingData, got {other:?}"),
+    }
+}
+
+#[cfg(feature = "test-helpers")]
+#[tokio::test]
+async fn seed_demo_warehouse_in_tx_creates_uneven_catalog_encrypted_notes_and_exact_ledger_balances(
+) {
+    use penelope_backend::services::catalog::decrypt_product_notes;
+    use penelope_backend::services::{seed_demo_warehouse_in_tx, SeedOutcome};
+    use rust_decimal::Decimal;
+
+    let (_owner_pool, app_pool) = common::setup_pools().await;
+    let cfg = common::test_app_config(false);
+    let (admin_id, admin_email) =
+        common::seed_user(&app_pool, "admin", true, "SeedTxAdminPass123!").await;
+
+    let ns = Uuid::new_v4().simple().to_string()[..6].to_uppercase();
+    let mut tx = app_pool.begin().await.expect("begin seed tx");
+
+    let outcome = seed_demo_warehouse_in_tx(&mut tx, &cfg.keyring, admin_id, &admin_email, &ns)
+        .await
+        .expect("seed_demo_warehouse_in_tx succeeds");
+
+    let (cat_count, prod_count, move_count, notes_count) = match outcome {
+        SeedOutcome::Seeded {
+            categories,
+            products,
+            movements,
+            encrypted_notes,
+        } => (categories, products, movements, encrypted_notes),
+        other => panic!("expected Seeded outcome, got {other:?}"),
+    };
+    assert_eq!(cat_count, 6);
+    assert_eq!(prod_count, 17);
+    assert!(move_count >= 25);
+    assert!(notes_count >= 5);
+
+    // verify every seeded product matches SUM(stock_ledger.delta) exactly
+    #[derive(sqlx::FromRow)]
+    struct SeedBalanceRow {
+        id: Uuid,
+        sku: String,
+        quantity_on_hand: Decimal,
+        reorder_point: Decimal,
+        ledger_sum: Decimal,
+        is_archived: bool,
+        encrypted_notes: Option<Vec<u8>>,
+    }
+
+    let prefix_pattern = format!("{ns}-%");
+    let balances: Vec<SeedBalanceRow> = sqlx::query_as(
+        r#"
+        SELECT
+            p.id,
+            p.sku,
+            p.quantity_on_hand,
+            p.reorder_point,
+            COALESCE(SUM(l.delta), 0.0000) AS ledger_sum,
+            p.is_archived,
+            p.encrypted_notes
+        FROM public.products p
+        LEFT JOIN public.stock_ledger l ON l.product_id = p.id
+        WHERE p.sku LIKE $1
+        GROUP BY p.id, p.sku, p.quantity_on_hand, p.reorder_point, p.is_archived, p.encrypted_notes
+        "#,
+    )
+    .bind(&prefix_pattern)
+    .fetch_all(&mut *tx)
+    .await
+    .expect("query seeded balances");
+
+    assert_eq!(balances.len(), prod_count);
+
+    let mut active_low_stock = 0usize;
+    let mut archived = 0usize;
+    let mut decrypted_notes = 0usize;
+
+    for row in balances {
+        assert_eq!(
+            row.quantity_on_hand, row.ledger_sum,
+            "stock balance mismatch for seeded sku {}",
+            row.sku
+        );
+        if row.is_archived {
+            archived += 1;
+        } else if row.quantity_on_hand <= row.reorder_point {
+            active_low_stock += 1;
+        }
+        if let Some(ct) = row.encrypted_notes {
+            assert_eq!(ct[0], 0x01, "expected version 1 aes-gcm envelope");
+            let plain = decrypt_product_notes(&cfg.keyring, row.id, Some(&ct), true)
+                .expect("decrypt seeded notes")
+                .expect("plaintext present");
+            assert!(!plain.is_empty());
+            assert!(!String::from_utf8_lossy(&ct).contains(&plain));
+            decrypted_notes += 1;
+        }
+    }
+
+    assert!(active_low_stock >= 5);
+    assert_eq!(archived, 1);
+    assert_eq!(decrypted_notes, notes_count);
+
+    // verify system.seed.executed audit event was written in the same tx without plaintext notes
+    let seed_audit: (String, Value) = sqlx::query_as(
+        r#"
+        SELECT actor_label, details
+        FROM public.audit_logs
+        WHERE entity_type = 'system'
+          AND action = 'system.seed.executed'
+        ORDER BY created_at DESC
+        LIMIT 1
+        "#,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .expect("system.seed.executed audit row");
+
+    assert_eq!(seed_audit.0, "system:seed");
+    assert_eq!(seed_audit.1["categories"], cat_count);
+    assert_eq!(seed_audit.1["products"], prod_count);
+    assert_eq!(seed_audit.1["movements"], move_count);
+    assert_eq!(seed_audit.1["encrypted_notes"], notes_count);
+
+    tx.rollback().await.expect("rollback isolated seed tx");
+}
