@@ -146,7 +146,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          args=(--title "Penelope ${tag}" --generate-notes)
+          args=(--repo "${GITHUB_REPOSITORY}" --title "Penelope ${tag}" --generate-notes)
           # mark tags with a prerelease suffix (like -alpha.1) as prerelease
           if [[ "${tag}" == *-* ]]; then
             args+=(--prerelease)
