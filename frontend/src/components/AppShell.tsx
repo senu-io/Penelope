@@ -56,7 +56,7 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-dvh bg-page text-primary">
-      <aside className="hidden sm:sticky sm:top-0 sm:flex sm:h-dvh sm:w-[220px] sm:shrink-0 sm:flex-col sm:border-r sm:border-line sm:bg-surface">
+      <aside className="app-chrome hidden sm:sticky sm:top-0 sm:flex sm:h-dvh sm:w-[220px] sm:shrink-0 sm:flex-col sm:border-r sm:border-line sm:bg-surface">
         <div className="flex items-center gap-2.5 border-b border-line px-4 py-4">
           <img
             src="/assets/logo/logo_64.png"
@@ -144,7 +144,7 @@ export function AppShell() {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-page px-4 py-2.5 sm:px-6">
+        <header className="app-chrome sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-page px-4 py-2.5 sm:px-6">
           <img
             src="/assets/logo/logo_64.png"
             alt="Penelope"
@@ -182,7 +182,7 @@ export function AppShell() {
         </main>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-page pb-[env(safe-area-inset-bottom)] sm:hidden">
+      <div className="app-chrome fixed inset-x-0 bottom-0 z-30 border-t border-line bg-page pb-[env(safe-area-inset-bottom)] sm:hidden">
         <nav aria-label="Mobile navigation" className="grid auto-cols-fr grid-flow-col">
           {mobileNavItems.map((item) => (
             <NavLink

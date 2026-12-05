@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Rust & PostgreSQL 16)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: penelope_db
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d penelope_db"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+
+      - name: Initialize PostgreSQL roles
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          POSTGRES_USER: postgres
+          POSTGRES_DB: penelope_db
+          POSTGRES_OWNER_USER: penelope_owner
+          POSTGRES_APP_USER: penelope_app
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+          fi
+          export POSTGRES_OWNER_PASSWORD="$(openssl rand -hex 16)"
+          export POSTGRES_APP_PASSWORD="$(openssl rand -hex 16)"
+          echo "::add-mask::${POSTGRES_OWNER_PASSWORD}"
+          echo "::add-mask::${POSTGRES_APP_PASSWORD}"
+          sh backend/docker/init-db.sh
+
+      - name: Check formatting
+        working-directory: backend
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        working-directory: backend
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Run Rust unit tests
+        working-directory: backend
+        run: cargo test --lib --locked
+
+      - name: Run PostgreSQL and HTTP integration tests
+        working-directory: backend
+        env:
+          MIGRATION_DATABASE_URL: postgres://penelope_owner@127.0.0.1:5432/penelope_db
+          DATABASE_URL: postgres://penelope_app@127.0.0.1:5432/penelope_db
+        run: |
+          # run modular targets sequentially so shared db assertions stay isolated
+          for target in \
+            db_role_boundaries \
+            db_concurrency_and_idempotency \
+            db_mwa_and_append_only \
+            db_services_audit_and_bootstrap \
+            http_health \
+            http_auth_and_sessions \
+            http_rbac_and_api_keys \
+            http_admin_and_audit \
+            http_security_and_rate_limit \
+            http_catalog_and_notes \
+            http_ledger_and_dashboard \
+            http_data_io_and_seed
+          do
+            cargo test --locked --features test-helpers --test "$target" -- --test-threads=1
+          done
+
+      - name: Verify release build
+        working-directory: backend
+        run: cargo check --release --locked
+
+  frontend:
+    name: Frontend (React 18 & Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev
+
+      - name: Type-check TypeScript
+        run: npm run typecheck
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Run Vitest unit tests
+        run: npm test

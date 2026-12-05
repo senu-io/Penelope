@@ -3,11 +3,14 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { ThemeProvider } from './components/ThemeContext';
 import { ToastProvider } from './components/ToastRegion';
+import { AdminPage } from './features/admin/AdminPage';
+import { AuditLogPage } from './features/audit/AuditLogPage';
 import { AuthProvider } from './features/auth/AuthContext';
 import { ProtectedRoute } from './features/auth/ProtectedRoute';
 import { SignInPage } from './features/auth/SignInPage';
+import { CatalogPage } from './features/catalog/CatalogPage';
+import { LedgerPage } from './features/ledger/LedgerPage';
 import { OverviewPage } from './features/overview/OverviewPage';
-import { Module5PlaceholderPage } from './features/placeholders/Module5PlaceholderPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -35,13 +38,13 @@ export function App() {
                   }
                 >
                   <Route index element={<OverviewPage />} />
-                  <Route path="catalog" element={<Module5PlaceholderPage section="catalog" />} />
-                  <Route path="ledger" element={<Module5PlaceholderPage section="ledger" />} />
+                  <Route path="catalog" element={<CatalogPage />} />
+                  <Route path="ledger" element={<LedgerPage />} />
                   <Route
                     path="audit"
                     element={
                       <ProtectedRoute requiredRole="manager" inline>
-                        <Module5PlaceholderPage section="audit" />
+                        <AuditLogPage />
                       </ProtectedRoute>
                     }
                   />
@@ -49,7 +52,7 @@ export function App() {
                     path="admin"
                     element={
                       <ProtectedRoute requiredRole="admin" inline>
-                        <Module5PlaceholderPage section="admin" />
+                        <AdminPage />
                       </ProtectedRoute>
                     }
                   />

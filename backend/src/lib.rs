@@ -22,6 +22,6 @@ mod tests {
 
     #[test]
     fn crate_version_is_non_empty() {
-        assert_eq!(crate_version(), "0.1.0");
+        assert_eq!(crate_version(), "1.0.0-alpha.1");
     }
 }

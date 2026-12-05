@@ -5,7 +5,6 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { vi } from 'vitest';
 import { AuthProvider } from '../features/auth/AuthContext';
 import { ProtectedRoute } from '../features/auth/ProtectedRoute';
-import { Module5PlaceholderPage } from '../features/placeholders/Module5PlaceholderPage';
 import type { AuthMeResponse, ProductResponse, Role } from '../lib/types';
 import { AppShell } from './AppShell';
 import { ThemeProvider } from './ThemeContext';
@@ -83,13 +82,13 @@ function renderShell(initialPath = '/') {
                   }
                 >
                   <Route index element={<h1>Overview</h1>} />
-                  <Route path="catalog" element={<Module5PlaceholderPage section="catalog" />} />
-                  <Route path="ledger" element={<Module5PlaceholderPage section="ledger" />} />
+                  <Route path="catalog" element={<h1>Catalog</h1>} />
+                  <Route path="ledger" element={<h1>Stock ledger</h1>} />
                   <Route
                     path="audit"
                     element={
                       <ProtectedRoute requiredRole="manager" inline>
-                        <Module5PlaceholderPage section="audit" />
+                        <h1>Audit log</h1>
                       </ProtectedRoute>
                     }
                   />
@@ -97,7 +96,7 @@ function renderShell(initialPath = '/') {
                     path="admin"
                     element={
                       <ProtectedRoute requiredRole="admin" inline>
-                        <Module5PlaceholderPage section="admin" />
+                        <h1>Access &amp; API keys</h1>
                       </ProtectedRoute>
                     }
                   />

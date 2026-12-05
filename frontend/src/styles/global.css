@@ -38,3 +38,53 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .app-chrome {
+    display: none !important;
+  }
+
+  .print-label-sheet {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .print-label-tile {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: 1px solid #000000;
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .print-modal-root {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  .print-modal-panel {
+    max-height: none !important;
+    max-width: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  .print-modal-body {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+}

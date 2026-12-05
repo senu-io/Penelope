@@ -6,21 +6,23 @@
 
 <p align="center">
   Warehouse inventory, stock ledger, and audit management system.<br>
+  <a href="https://github.com/senu-io/Penelope/actions/workflows/ci.yml"><img src="https://github.com/senu-io/Penelope/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-326E6E" alt="Apache 2.0 License"></a>
-  <img src="https://img.shields.io/badge/status-active%20development-CE7D36" alt="Status: Active Development">
+  <img src="https://img.shields.io/badge/version-v1.0.0--alpha.1-075431" alt="Version: v1.0.0-alpha.1">
 </p>
 
 ---
 
-Penelope is a self-hosted warehouse inventory management system backed by Rust (`Axum` + `SQLx`), PostgreSQL 16, and a React 18 + Vite web client. Progress and open tasks are tracked in [TODO.md](TODO.md).
+Penelope is a self-hosted warehouse inventory management system backed by Rust (`Axum` + `SQLx`), PostgreSQL 16, and a React 18 + Vite web client.
 
-## Features (Planned & In Progress)
+## Features
 
-- Product and SKU catalog supporting barcodes, categories, units of measure (`ea`, `box`, `pallet`, `kg`, `l`, `m`), bin locations, reorder thresholds, and Moving Weighted Average (MWA) EUR cost tracking (`total_cost_basis_eur` + `unit_cost_eur`).
-- Idempotent, locked stock movements (`receive`, `dispatch`, `cycle_count`, `damage`) written through append-only ledger and audit triggers in PostgreSQL.
-- Role-based access control (`admin`, `manager`, `operator`) backed by Argon2id password hashing, HttpOnly sessions (HMAC-SHA256 hashed with `SESSION_SECRET`) with Origin/Referer CSRF checks, SHA-256 scoped API keys, and versioned AES-256-GCM field encryption for private product notes.
-- Three-tier PostgreSQL privilege separation (`postgres` bootstrap superuser, non-superuser `penelope_owner` migration role, and least-privilege `penelope_app` runtime role).
-- CSV/JSON bulk import and export (`data_io`), low-stock overview reporting, and printable Code-128/QR SKU labels.
+- **Product & SKU Catalog:** Full CRUD for SKUs, barcodes, categories, units of measure (`ea`, `box`, `pallet`, `kg`, `l`, `m`), bin locations, reorder thresholds, Moving Weighted Average (MWA) EUR cost tracking (`total_cost_basis_eur` + `unit_cost_eur`), and AES-256-GCM encrypted confidential product notes.
+- **ACID Stock Ledger:** Idempotent, row-locked stock movements (`initial`, `receive`, `dispatch`, `cycle_count`, `damage`) enforced by `SECURITY DEFINER` PostgreSQL functions and append-only ledger/audit triggers.
+- **Operational Overview & Quick Scanner:** Ruled KPI strip, category valuation chart, low-stock triage table, recent ledger feed, and `/` or `Ctrl+K` quick barcode/SKU lookup.
+- **Printable Barcode & QR Labels:** Pure SVG Code-128B and QR bin labels with `@media print` monochrome label sheet layout.
+- **CSV & JSON Data Exchange (`data_io`):** All-or-nothing bulk product import with `dry_run` row validation preview and formula-injection-safe CSV/JSON exports for products, ledger, and audit logs.
+- **Security, RBAC & Audit Trail:** Argon2id password hashing, HttpOnly sessions (`SESSION_SECRET`-keyed HMAC-SHA256) with Origin/Referer CSRF checks, SHA-256 scoped API keys (`pen_live_...`), 3-tier RBAC (`admin`, `manager`, `operator`), 3-tier PostgreSQL privilege separation, and role-scoped chronological audit logs.
 
 ## Technology Stack
 
@@ -30,38 +32,40 @@ Penelope is a self-hosted warehouse inventory management system backed by Rust (
 | Database | PostgreSQL 16 |
 | Cryptography | Argon2id, Versioned AES-256-GCM + AAD, SHA-256 |
 | Frontend | React 18, Vite, TypeScript, Tailwind CSS, TanStack Table & Query |
+| CI | GitHub Actions (`.github/workflows/ci.yml`) |
 
 ## Repository Structure
 
 ```text
 .
-├── assets/                 # Project logos
-├── backend/                # Rust backend (Axum, SQLx migrations, integration tests)
-├── frontend/               # React 18 + Vite + TypeScript client (Tideline UI)
-├── unit_test/              # Test runner script and fixtures
-├── .sample_env.env         # Environment configuration template
-├── docker-compose.yml      # PostgreSQL 16 service
-├── TODO.md                 # Task checklist and commit history
-├── THIRD_PARTY_NOTICES.md  # Licenses for bundled fonts and icons
-└── LICENSE                 # Apache License 2.0
+├── .github/workflows/ci.yml  # GitHub Actions CI (backend + postgres 16 & frontend)
+├── assets/                   # Project logos
+├── backend/                  # Rust backend (Axum, SQLx migrations, integration tests)
+├── frontend/                 # React 18 + Vite + TypeScript client (Tideline UI)
+├── unit_test/                # Test runner script and fixtures
+├── .sample_env.env           # Environment configuration template
+├── docker-compose.yml        # PostgreSQL 16 service
+├── THIRD_PARTY_NOTICES.md    # Licenses for bundled fonts and icons
+└── LICENSE                   # Apache License 2.0
 ```
 
 ## Quick Start
 
-Copy `.sample_env.env` to `.env`, replace the `CHANGE_ME_*` secrets, and start PostgreSQL:
+Copy `.sample_env.env` to `.env`, replace the `CHANGE_ME_*` secrets, and start PostgreSQL. For a fresh first boot, set `RUN_MIGRATIONS_ON_STARTUP=true` and `BOOTSTRAP_INITIAL_ADMIN=true` in `.env` (or run `sqlx migrate run` manually):
 
 ```powershell
 cp .sample_env.env .env
 docker compose up -d
 ```
 
-Run backend formatting, clippy, unit tests, and database integration tests:
+Start the Rust API server (`http://127.0.0.1:8080`):
 
 ```powershell
-.\unit_test\scripts\run_tests.ps1 -Suite backend
+cd backend
+cargo run
 ```
 
-Start the frontend dev server (serves `http://localhost:5173` and proxies `/api` to `http://127.0.0.1:8080`) and run frontend unit tests:
+Start the React + Vite frontend (`http://localhost:5173`, proxying `/api` to `http://127.0.0.1:8080`):
 
 ```powershell
 cd frontend
@@ -69,11 +73,13 @@ npm install
 npm run dev
 ```
 
+Run the full backend and frontend test suite (also executed automatically in GitHub Actions on push/PR):
+
 ```powershell
-.\unit_test\scripts\run_tests.ps1 -Suite frontend
+.\unit_test\scripts\run_tests.ps1 -Suite full
 ```
 
-For individual test targets, see [unit_test/Test_Info.md](unit_test/Test_Info.md).
+For individual backend or frontend test targets, see [unit_test/Test_Info.md](unit_test/Test_Info.md).
 
 ## Configuration
 
