@@ -12,7 +12,7 @@
 
 ---
 
-Penelope is a self-hosted warehouse inventory management system backed by Rust (`Axum` + `SQLx`), PostgreSQL 16, and a planned React 18 web client. Progress and open tasks are tracked in [TODO.md](TODO.md).
+Penelope is a self-hosted warehouse inventory management system backed by Rust (`Axum` + `SQLx`), PostgreSQL 16, and a React 18 + Vite web client. Progress and open tasks are tracked in [TODO.md](TODO.md).
 
 ## Features (Planned & In Progress)
 
@@ -37,7 +37,7 @@ Penelope is a self-hosted warehouse inventory management system backed by Rust (
 .
 ├── assets/                 # Project logos
 ├── backend/                # Rust backend (Axum, SQLx migrations, integration tests)
-├── frontend/               # Web assets and planned React + Vite client
+├── frontend/               # React 18 + Vite + TypeScript client (Tideline UI)
 ├── unit_test/              # Test runner script and fixtures
 ├── .sample_env.env         # Environment configuration template
 ├── docker-compose.yml      # PostgreSQL 16 service
@@ -59,6 +59,18 @@ Run backend formatting, clippy, unit tests, and database integration tests:
 
 ```powershell
 .\unit_test\scripts\run_tests.ps1 -Suite backend
+```
+
+Start the frontend dev server (serves `http://localhost:5173` and proxies `/api` to `http://127.0.0.1:8080`) and run frontend unit tests:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+```powershell
+.\unit_test\scripts\run_tests.ps1 -Suite frontend
 ```
 
 For individual test targets, see [unit_test/Test_Info.md](unit_test/Test_Info.md).

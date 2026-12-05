@@ -34,11 +34,11 @@ Tasks are checked off only after implementation and tests pass.
 - [x] Implement seed runner and pass Module 3 unit and integration tests
 
 ## Module 4: Frontend Shell, Design System, Auth & Operational Overview
-- [ ] Initialize React 18 + Vite + TypeScript + Tailwind CSS + TanStack Query/Table in `frontend/`
-- [ ] Configure Tideline palette tokens (`#326E6E`, `#CE7D36`, `#C5CFCB`) and local `@font-face` rules
-- [ ] Build app shell (sidebar navigation, quick barcode search, mobile bottom bar)
-- [ ] Build Sign-In screen and Overview dashboard (summary metrics, valuation chart, low-stock table, recent movements)
-- [ ] Pass Module 4 frontend unit tests and UI checks
+- [x] Initialize React 18 + Vite + TypeScript + Tailwind CSS + TanStack Query/Table in `frontend/`
+- [x] Configure Tideline palette tokens (`#326E6E`, `#CE7D36`, `#C5CFCB`) and local `@font-face` rules
+- [x] Build app shell (sidebar navigation, quick barcode search, mobile bottom bar)
+- [x] Build Sign-In screen and Overview dashboard (summary metrics, valuation chart, low-stock table, recent movements)
+- [x] Pass Module 4 frontend unit tests and UI checks
 
 ## Module 5: Interactive Catalog, Barcode Labels, Stock Ledger, `data_io` & Audit UI
 - [ ] Build Catalog view (SKU table, filters, create/edit drawer, printable SVG Code-128/QR labels)
@@ -87,3 +87,4 @@ Tasks are checked off only after implementation and tests pass.
 | `c8a6e25` | 2026-12-03 | `feat(backend): add categories and product catalog engine with encrypted notes` |
 | `a5b0a14` | 2026-12-03 | `feat(backend): add ACID stock ledger and operational dashboard endpoints` |
 | `eb93b46` | 2026-12-04 | `feat(backend): add CSV and JSON data_io import/export with formula escaping` |
+| `281283e` | 2026-12-04 | `feat(backend): add demo warehouse seed runner and close Module 3` |
