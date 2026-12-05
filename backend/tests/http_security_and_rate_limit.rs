@@ -522,3 +522,120 @@ async fn cookie_csrf_blocks_missing_null_and_mismatched_origins_on_admin_mutatio
         .unwrap();
     assert_eq!(revoke_ok.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn spa_static_serving_handles_assets_client_routes_and_keeps_api_404s_json() {
+    let temp_dir = std::env::temp_dir().join(format!("penelope_spa_test_{}", Uuid::new_v4()));
+    let assets_dir = temp_dir.join("assets");
+    std::fs::create_dir_all(&assets_dir).expect("create temp dist assets dir");
+    std::fs::write(
+        temp_dir.join("index.html"),
+        "<!doctype html><html><body>penelope-spa</body></html>",
+    )
+    .expect("write index.html");
+    std::fs::write(assets_dir.join("app.js"), "console.log('ok');").expect("write app.js");
+
+    let key_hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let session_hex = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+    let cfg = AppConfig::from_pairs([
+        (
+            "DATABASE_URL",
+            "postgres://penelope_app:penelope_app_password@127.0.0.1:5432/penelope_db".to_string(),
+        ),
+        ("FRONTEND_ORIGIN", "http://127.0.0.1:8080".to_string()),
+        ("SESSION_SECRET", session_hex.to_string()),
+        ("PENELOPE_ACTIVE_KEY_ID", "1".to_string()),
+        ("PENELOPE_ENCRYPTION_KEYS", format!("1:{key_hex}")),
+        ("RATE_LIMIT_AUTH_PER_MIN", "10".to_string()),
+        ("RATE_LIMIT_API_PER_MIN", "1".to_string()),
+        ("FRONTEND_DIST_DIR", temp_dir.to_string_lossy().into_owned()),
+    ])
+    .expect("valid spa test config");
+
+    let app = routes::build_router(AppState::new(lazy_pool(), Arc::new(cfg)));
+    let peer_ip = [10, 0, 0, 42];
+
+    let root_res = app
+        .clone()
+        .oneshot(with_peer_ip(
+            Request::builder().uri("/"),
+            peer_ip,
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(root_res.status(), StatusCode::OK);
+    assert_security_headers(root_res.headers(), false);
+    let root_bytes = axum::body::to_bytes(root_res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert!(std::str::from_utf8(&root_bytes)
+        .unwrap()
+        .contains("penelope-spa"));
+
+    // static assets stay exempt from the 1/min api rate limit
+    for _ in 0..3 {
+        let asset_res = app
+            .clone()
+            .oneshot(with_peer_ip(
+                Request::builder().uri("/assets/app.js"),
+                peer_ip,
+                Body::empty(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(asset_res.status(), StatusCode::OK);
+        assert_security_headers(asset_res.headers(), false);
+        let asset_bytes = axum::body::to_bytes(asset_res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::str::from_utf8(&asset_bytes).unwrap(),
+            "console.log('ok');"
+        );
+    }
+
+    let client_route_res = app
+        .clone()
+        .oneshot(with_peer_ip(
+            Request::builder().uri("/catalog"),
+            peer_ip,
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(client_route_res.status(), StatusCode::OK);
+    let client_bytes = axum::body::to_bytes(client_route_res.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert!(std::str::from_utf8(&client_bytes)
+        .unwrap()
+        .contains("penelope-spa"));
+
+    let unknown_v1 = app
+        .clone()
+        .oneshot(with_peer_ip(
+            Request::builder().uri("/api/v1/does-not-exist"),
+            peer_ip,
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(unknown_v1.status(), StatusCode::NOT_FOUND);
+    let v1_json = common::json_body(unknown_v1).await;
+    assert_eq!(v1_json["error"]["code"], "ROUTE_NOT_FOUND");
+
+    let unknown_api = app
+        .oneshot(with_peer_ip(
+            Request::builder().uri("/api/does-not-exist"),
+            peer_ip,
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(unknown_api.status(), StatusCode::NOT_FOUND);
+    let api_json = common::json_body(unknown_api).await;
+    assert_eq!(api_json["error"]["code"], "ROUTE_NOT_FOUND");
+
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}

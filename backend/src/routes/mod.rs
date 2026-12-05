@@ -14,9 +14,18 @@ use axum::extract::DefaultBodyLimit;
 use axum::middleware::from_fn_with_state;
 use axum::routing::{delete, get, patch, post};
 use axum::Router;
+use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
 const DEFAULT_MAX_BODY_BYTES: usize = 2 * 1024 * 1024;
+
+async fn api_not_found() -> AppError {
+    AppError::not_found("ROUTE_NOT_FOUND", "Endpoint not found.")
+}
+
+async fn method_not_allowed() -> AppError {
+    AppError::method_not_allowed("HTTP method is not allowed for this endpoint.")
+}
 
 pub fn build_router(state: AppState) -> Router {
     let api_v1 = Router::new()
@@ -59,12 +68,25 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/admin/api-keys/:id", delete(admin::revoke_api_key));
 
-    Router::new()
-        .nest("/api/v1", api_v1)
-        .fallback(|| async { AppError::not_found("ROUTE_NOT_FOUND", "Endpoint not found.") })
-        .method_not_allowed_fallback(|| async {
-            AppError::method_not_allowed("HTTP method is not allowed for this endpoint.")
-        })
+    let api_router = Router::new()
+        .nest("/v1", api_v1)
+        .fallback(api_not_found)
+        .method_not_allowed_fallback(method_not_allowed);
+
+    let router = if let Some(dist_dir) = state.config.frontend_dist_dir.clone() {
+        let index_file = dist_dir.join("index.html");
+        let spa_service = ServeDir::new(dist_dir).fallback(ServeFile::new(index_file));
+        Router::new()
+            .nest("/api", api_router)
+            .fallback_service(spa_service)
+    } else {
+        Router::new()
+            .nest("/api", api_router)
+            .fallback(api_not_found)
+    };
+
+    router
+        .method_not_allowed_fallback(method_not_allowed)
         .layer(from_fn_with_state(state.clone(), rate_limit_middleware))
         .layer(DefaultBodyLimit::max(DEFAULT_MAX_BODY_BYTES))
         .layer(build_cors_layer(&state.config.cors_allowed_origins))

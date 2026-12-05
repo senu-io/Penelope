@@ -1,0 +1,154 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  frontend:
+    name: Build Frontend Bundle
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev
+
+      - name: Type-check, build, and test
+        run: |
+          npm run typecheck
+          npm run build
+          npm test
+
+      - name: Upload frontend dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          if-no-files-found: error
+
+  package:
+    name: Package (${{ matrix.target }})
+    needs: frontend
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-latest
+            bin: penelope-backend
+            archive: tar.gz
+          - target: windows-x86_64
+            os: windows-latest
+            bin: penelope-backend.exe
+            archive: zip
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+
+      - name: Build release binary
+        working-directory: backend
+        run: cargo build --release --locked
+
+      - name: Download frontend dist
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Assemble Linux release archive
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          stage="penelope-${tag}-${{ matrix.target }}"
+          mkdir -p "${stage}/backend/docker"
+          cp "backend/target/release/${{ matrix.bin }}" "${stage}/"
+          chmod +x "${stage}/${{ matrix.bin }}"
+          cp -r frontend/dist "${stage}/dist"
+          cp docker-compose.yml .sample_env.env README.md LICENSE THIRD_PARTY_NOTICES.md "${stage}/"
+          cp backend/docker/init-db.sh "${stage}/backend/docker/init-db.sh"
+          chmod +x "${stage}/backend/docker/init-db.sh"
+          tar -czf "${stage}.tar.gz" "${stage}"
+
+      - name: Assemble Windows release archive
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $stage = "penelope-$tag-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path "$stage\backend\docker" | Out-Null
+          Copy-Item "backend\target\release\${{ matrix.bin }}" "$stage\"
+          Copy-Item -Recurse "frontend\dist" "$stage\dist"
+          Copy-Item "docker-compose.yml", ".sample_env.env", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md" "$stage\"
+          Copy-Item "backend\docker\init-db.sh" "$stage\backend\docker\init-db.sh"
+          Compress-Archive -Path $stage -DestinationPath "$stage.zip" -Force
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: penelope-${{ github.ref_name }}-${{ matrix.target }}.${{ matrix.archive }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download packaged archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        working-directory: release-assets
+        run: sha256sum penelope-* > SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        working-directory: release-assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          args=(--title "Penelope ${tag}" --generate-notes)
+          # mark tags with a prerelease suffix (like -alpha.1) as prerelease
+          if [[ "${tag}" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${tag}" "${args[@]}" penelope-* SHA256SUMS.txt

@@ -38,7 +38,8 @@ Penelope is a self-hosted warehouse inventory management system backed by Rust (
 
 ```text
 .
-├── .github/workflows/ci.yml  # GitHub Actions CI (backend + postgres 16 & frontend)
+├── .github/workflows/ci.yml       # GitHub Actions CI (backend + postgres 16 & frontend)
+├── .github/workflows/release.yml  # GitHub Releases builder (Linux & Windows archives)
 ├── assets/                   # Project logos
 ├── backend/                  # Rust backend (Axum, SQLx migrations, integration tests)
 ├── frontend/                 # React 18 + Vite + TypeScript client (Tideline UI)
@@ -81,6 +82,14 @@ Run the full backend and frontend test suite (also executed automatically in Git
 
 For individual backend or frontend test targets, see [unit_test/Test_Info.md](unit_test/Test_Info.md).
 
+### Running a Pre-Built Release
+
+Each tagged GitHub Release (`v*`) publishes self-contained `linux-x86_64` and `windows-x86_64` archives with the compiled backend binary, `dist/` web bundle, `docker-compose.yml`, and `SHA256SUMS.txt`:
+
+1. Extract the archive, copy `.sample_env.env` to `.env`, and replace the `CHANGE_ME_*` secrets.
+2. In `.env`, uncomment `FRONTEND_DIST_DIR=./dist` and enable `RUN_MIGRATIONS_ON_STARTUP=true` and `BOOTSTRAP_INITIAL_ADMIN=true` for first boot.
+3. Start PostgreSQL with `docker compose up -d`, run `./penelope-backend` (or `.\penelope-backend.exe`), and open `http://127.0.0.1:8080`.
+
 ## Configuration
 
 Set these values in `.env` (never commit `.env` to Git):
@@ -91,7 +100,8 @@ Set these values in `.env` (never commit `.env` to Git):
 - `SESSION_SECRET`: 256-bit (64-character hex) secret generated via `openssl rand -hex 32` (placeholders, non-hex, and all-zero values are rejected).
 - `PENELOPE_ACTIVE_KEY_ID` and `PENELOPE_ENCRYPTION_KEYS`: Versioned `<id>:<64_hex_chars>` keyring for `AES-256-GCM` field encryption.
 - `BOOTSTRAP_INITIAL_ADMIN`, `INITIAL_ADMIN_EMAIL`, and `INITIAL_ADMIN_PASSWORD`: Optional first-run admin bootstrap (enforces a minimum 12-character password and valid email when enabled).
-- `FRONTEND_ORIGIN` and `COOKIE_SECURE`: Allowed comma-separated CORS/CSRF origins (`http://localhost:5173` by default) and `Secure` cookie + HSTS toggle (`false` locally, `true` behind HTTPS).
+- `FRONTEND_ORIGIN` and `COOKIE_SECURE`: Allowed comma-separated CORS/CSRF origins (`http://localhost:5173,http://127.0.0.1:8080,http://localhost:8080` in `.sample_env.env`) and `Secure` cookie + HSTS toggle (`false` locally, `true` behind HTTPS).
+- `FRONTEND_DIST_DIR`: Optional path to a built `frontend/dist` directory so the Rust server serves the web UI directly alongside `/api/v1` (unset by default for Vite dev mode).
 - `SESSION_IDLE_TTL_HOURS`, `SESSION_ABSOLUTE_TTL_HOURS`, `RATE_LIMIT_AUTH_PER_MIN`, and `RATE_LIMIT_API_PER_MIN`: Session timeout windows (`24` / `168` hours) and IP rate-limit buckets (`10` / `120` requests per minute).
 
 ## License

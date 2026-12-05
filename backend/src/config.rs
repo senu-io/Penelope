@@ -2,6 +2,7 @@ use secrecy::SecretString;
 use sqlx::postgres::PgConnectOptions;
 use sqlx::PgPool;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::str::FromStr;
 use std::sync::Arc;
 use thiserror::Error;
@@ -101,6 +102,9 @@ pub enum ConfigError {
 
     #[error("invalid cors origin '{0}' (expected scheme://host[:port] with http or https and no path or wildcard)")]
     InvalidCorsOrigin(String),
+
+    #[error("invalid FRONTEND_DIST_DIR '{0}' (directory must exist and contain index.html)")]
+    InvalidFrontendDistDir(String),
 }
 
 pub fn validate_db_url_role(
@@ -476,6 +480,7 @@ pub struct AppConfig {
     pub session_absolute_ttl_hours: u32,
     pub rate_limit_auth_per_min: u32,
     pub rate_limit_api_per_min: u32,
+    pub frontend_dist_dir: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for AppConfig {
@@ -500,6 +505,7 @@ impl std::fmt::Debug for AppConfig {
             )
             .field("rate_limit_auth_per_min", &self.rate_limit_auth_per_min)
             .field("rate_limit_api_per_min", &self.rate_limit_api_per_min)
+            .field("frontend_dist_dir", &self.frontend_dist_dir)
             .finish()
     }
 }
@@ -676,6 +682,20 @@ impl AppConfig {
             ));
         }
 
+        let frontend_dist_dir = match get_var("FRONTEND_DIST_DIR")
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+        {
+            Some(raw) => {
+                let path = PathBuf::from(&raw);
+                if !path.is_dir() || !path.join("index.html").is_file() {
+                    return Err(ConfigError::InvalidFrontendDistDir(raw));
+                }
+                Some(path)
+            }
+            None => None,
+        };
+
         Ok(Self {
             database_url,
             migration_database_url,
@@ -693,6 +713,7 @@ impl AppConfig {
             session_absolute_ttl_hours,
             rate_limit_auth_per_min,
             rate_limit_api_per_min,
+            frontend_dist_dir,
         })
     }
 }
@@ -1192,5 +1213,34 @@ mod tests {
                 "expected InvalidAdminEmail for {bad_email:?}"
             );
         }
+    }
+
+    #[test]
+    fn frontend_dist_dir_is_optional_and_validated_when_set() {
+        let cfg = AppConfig::from_pairs(sample_env_pairs()).expect("valid default config");
+        assert!(cfg.frontend_dist_dir.is_none());
+
+        let mut missing_pairs = sample_env_pairs();
+        missing_pairs.push((
+            "FRONTEND_DIST_DIR",
+            "nonexistent_penelope_dist_dir_12345".to_string(),
+        ));
+        let err = AppConfig::from_pairs(missing_pairs).unwrap_err();
+        assert!(matches!(err, ConfigError::InvalidFrontendDistDir(_)));
+
+        let temp_dir =
+            std::env::temp_dir().join(format!("penelope_cfg_dist_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&temp_dir).expect("create temp dist dir");
+        std::fs::write(temp_dir.join("index.html"), "<!doctype html>").expect("write index.html");
+
+        let mut valid_pairs = sample_env_pairs();
+        valid_pairs.push(("FRONTEND_DIST_DIR", temp_dir.to_string_lossy().into_owned()));
+        let valid_cfg = AppConfig::from_pairs(valid_pairs).expect("valid dist config");
+        assert_eq!(
+            valid_cfg.frontend_dist_dir.as_deref(),
+            Some(temp_dir.as_path())
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

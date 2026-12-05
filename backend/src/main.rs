@@ -120,6 +120,13 @@ async fn main() {
         }
     }
 
+    if let Some(ref dist_dir) = state.config.frontend_dist_dir {
+        tracing::info!(
+            "serving frontend static assets from '{}'",
+            dist_dir.display()
+        );
+    }
+
     let app = routes::build_router(state);
 
     let listener = match tokio::net::TcpListener::bind(&bind_addr).await {
