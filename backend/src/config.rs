@@ -512,7 +512,15 @@ impl std::fmt::Debug for AppConfig {
 
 impl AppConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
-        dotenvy::dotenv().ok();
+        if let Err(err) = dotenvy::dotenv() {
+            let is_not_found = matches!(
+                err,
+                dotenvy::Error::Io(ref io_err) if io_err.kind() == std::io::ErrorKind::NotFound
+            );
+            if !is_not_found {
+                tracing::warn!("failed to parse .env file: {}", err);
+            }
+        }
         Self::from_lookup(|key| std::env::var(key).ok())
     }
 
@@ -1242,5 +1250,25 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn sample_env_file_parses_cleanly_with_dotenvy() {
+        let sample_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.sample_env.env");
+        let iter = dotenvy::from_path_iter(&sample_path).expect("open .sample_env.env");
+        let mut vars = HashMap::new();
+        for item in iter {
+            let (k, v) = item.expect("every line in .sample_env.env must parse cleanly");
+            vars.insert(k, v);
+        }
+        assert!(vars.contains_key("SESSION_SECRET"));
+        assert_eq!(
+            vars.get("INITIAL_ADMIN_NAME").map(String::as_str),
+            Some("System Administrator")
+        );
+        assert_eq!(
+            vars.get("RATE_LIMIT_API_PER_MIN").map(String::as_str),
+            Some("120")
+        );
     }
 }
