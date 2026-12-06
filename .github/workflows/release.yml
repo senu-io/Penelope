@@ -99,6 +99,8 @@ jobs:
           cp docker-compose.yml .sample_env.env README.md LICENSE THIRD_PARTY_NOTICES.md "${stage}/"
           cp backend/docker/init-db.sh "${stage}/backend/docker/init-db.sh"
           chmod +x "${stage}/backend/docker/init-db.sh"
+          cp control-panel/linux/penelope-panel.sh "${stage}/penelope-panel.sh"
+          chmod +x "${stage}/penelope-panel.sh"
           tar -czf "${stage}.tar.gz" "${stage}"
 
       - name: Assemble Windows release archive
@@ -113,6 +115,8 @@ jobs:
           Copy-Item -Recurse "frontend\dist" "$stage\dist"
           Copy-Item "docker-compose.yml", ".sample_env.env", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md" "$stage\"
           Copy-Item "backend\docker\init-db.sh" "$stage\backend\docker\init-db.sh"
+          powershell -ExecutionPolicy Bypass -File "control-panel\windows\build.ps1" -OutPath "$stage\Penelope Control Panel.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path $stage -DestinationPath "$stage.zip" -Force
 
       - name: Upload release archive

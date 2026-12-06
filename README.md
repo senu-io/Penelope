@@ -8,7 +8,7 @@
   Warehouse inventory, stock ledger, and audit management system.<br>
   <a href="https://github.com/senu-io/Penelope/actions/workflows/ci.yml"><img src="https://github.com/senu-io/Penelope/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-326E6E" alt="Apache 2.0 License"></a>
-  <img src="https://img.shields.io/badge/version-v1.0.0--alpha.1-075431" alt="Version: v1.0.0-alpha.1">
+  <img src="https://img.shields.io/badge/version-v1.0.0--alpha.2-075431" alt="Version: v1.0.0-alpha.2">
 </p>
 
 ---
@@ -40,9 +40,10 @@ Penelope is a self-hosted warehouse inventory management system backed by Rust (
 .
 ├── .github/workflows/ci.yml       # GitHub Actions CI (backend + postgres 16 & frontend)
 ├── .github/workflows/release.yml  # GitHub Releases builder (Linux & Windows archives)
-├── assets/                   # Project logos
-├── backend/                  # Rust backend (Axum, SQLx migrations, integration tests)
-├── frontend/                 # React 18 + Vite + TypeScript client (Tideline UI)
+├── assets/                        # Project logos
+├── backend/                       # Rust backend (Axum, SQLx migrations, integration tests)
+├── control-panel/                 # Windows GUI & Linux TUI control panels
+├── frontend/                      # React 18 + Vite + TypeScript client (Tideline UI)
 ├── unit_test/                # Test runner script and fixtures
 ├── .sample_env.env           # Environment configuration template
 ├── docker-compose.yml        # PostgreSQL 16 service
@@ -84,11 +85,13 @@ For individual backend or frontend test targets, see [unit_test/Test_Info.md](un
 
 ### Running a Pre-Built Release
 
-Each tagged GitHub Release (`v*`) publishes self-contained `linux-x86_64` and `windows-x86_64` archives with the compiled backend binary, `dist/` web bundle, `docker-compose.yml`, and `SHA256SUMS.txt`:
+Each tagged GitHub Release (`v*`) publishes `linux-x86_64` and `windows-x86_64` archives containing the compiled backend binary, `dist/` web bundle, control panel (`Penelope Control Panel.exe` on Windows / `penelope-panel.sh` on Linux), `docker-compose.yml`, and `SHA256SUMS.txt`:
 
-1. Extract the archive, copy `.sample_env.env` to `.env`, and replace the `CHANGE_ME_*` secrets.
-2. In `.env`, uncomment `FRONTEND_DIST_DIR=./dist` and enable `RUN_MIGRATIONS_ON_STARTUP=true` and `BOOTSTRAP_INITIAL_ADMIN=true` for first boot.
-3. Start PostgreSQL with `docker compose up -d`, run `./penelope-backend` (or `.\penelope-backend.exe`), and open `http://127.0.0.1:8080`.
+1. Extract the archive and launch **`Penelope Control Panel.exe`** (Windows) or **`./penelope-panel.sh`** (Linux).
+2. Click **Init .env (Secrets)** (or option `5` on Linux) to generate `.env` with fresh 256-bit cryptographic secrets and an initial admin password, then click **Start All**.
+3. Open `http://127.0.0.1:8080` in your browser and sign in with the generated admin credentials.
+
+*(Manual CLI setup also works: copy `.sample_env.env` to `.env`, replace the `CHANGE_ME_*` placeholders, uncomment `FRONTEND_DIST_DIR=./dist`, run `docker compose up -d`, and run `./penelope-backend`.)*
 
 ## Configuration
 

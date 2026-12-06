@@ -137,3 +137,26 @@ jobs:
 
       - name: Run Vitest unit tests
         run: npm test
+
+  control-panel-linux:
+    name: Control Panel (Linux Syntax)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Linux control panel shell syntax
+        run: bash -n control-panel/linux/penelope-panel.sh
+
+  control-panel-windows:
+    name: Control Panel (Windows Build)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile Windows control panel
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File control-panel\windows\build.ps1

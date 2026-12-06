@@ -20,6 +20,11 @@ scripts/check-oxfords.mjs
 scripts/OXFORDS_LICENSE.txt
 scripts/OXFORDS_CREDITS.md
 
+# compiled control panel outputs and local panel logs
+control-panel/windows/*.exe
+control-panel/windows/*.ico
+.penelope-panel-logs/
+
 # rust build artifacts (backend/Cargo.lock stays tracked for binary builds)
 backend/target/
 target/
