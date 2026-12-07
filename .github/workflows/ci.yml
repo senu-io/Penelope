@@ -202,7 +202,7 @@ jobs:
       - name: Run Windows control panel self-test
         shell: pwsh
         run: |
-          $exe = Resolve-Path 'control-panel\windows\Penelope Control Panel.exe'
+          $exe = (Resolve-Path 'control-panel\windows\Penelope Control Panel.exe').Path
           $repoDir = (Get-Location).Path
           $proc = Start-Process -FilePath $exe -ArgumentList '--self-test', $repoDir -Wait -PassThru
           if (Test-Path 'panel-selftest.log') {

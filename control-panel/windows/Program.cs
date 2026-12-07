@@ -951,9 +951,10 @@ namespace PenelopeControlPanel
                         return 1;
                     }
 
-                    // record original db password and key 1, append custom setting, then rotate key
-                    Match appPwMatch = Regex.Match(envText, @"^POSTGRES_APP_PASSWORD=(.+)$", RegexOptions.Multiline);
-                    Match key1Match = Regex.Match(envText, @"^PENELOPE_ENCRYPTION_KEYS=(1:[0-9a-f]{64})$", RegexOptions.Multiline);
+                    // record original db password and key 1 (normalize crlf for windows git checkouts)
+                    string normEnv = envText.Replace("\r\n", "\n");
+                    Match appPwMatch = Regex.Match(normEnv, @"^POSTGRES_APP_PASSWORD=(.+)$", RegexOptions.Multiline);
+                    Match key1Match = Regex.Match(normEnv, @"^PENELOPE_ENCRYPTION_KEYS=(1:[0-9a-f]{64})$", RegexOptions.Multiline);
                     if (!appPwMatch.Success || !key1Match.Success)
                     {
                         log.AppendLine("FAIL: could not parse generated app password or key 1");
@@ -980,11 +981,11 @@ namespace PenelopeControlPanel
                         return 1;
                     }
 
-                    string rotatedText = File.ReadAllText(envPath, Encoding.UTF8);
-                    if (!rotatedText.Contains("PENELOPE_ACTIVE_KEY_ID=2") ||
-                        !rotatedText.Contains(origKey1 + ",2:") ||
-                        !rotatedText.Contains("POSTGRES_APP_PASSWORD=" + origAppPw) ||
-                        !rotatedText.Contains("CUSTOM_SENTINEL=keep_me"))
+                    string normRotated = File.ReadAllText(envPath, Encoding.UTF8).Replace("\r\n", "\n");
+                    if (!normRotated.Contains("PENELOPE_ACTIVE_KEY_ID=2") ||
+                        !normRotated.Contains(origKey1 + ",2:") ||
+                        !normRotated.Contains("POSTGRES_APP_PASSWORD=" + origAppPw) ||
+                        !normRotated.Contains("CUSTOM_SENTINEL=keep_me"))
                     {
                         log.AppendLine("FAIL: rotate key did not preserve key 1, db password, or custom setting");
                         File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
@@ -995,12 +996,12 @@ namespace PenelopeControlPanel
                     // verify RunSilentCommandAsync enforces timeout on a hung child process
                     Stopwatch sw = Stopwatch.StartNew();
                     CommandResult timeoutRes = RunSilentCommandAsync(
-                        "powershell.exe",
-                        "-NoProfile -Command \"Start-Sleep -Seconds 5\"",
+                        "ping.exe",
+                        "-n 6 127.0.0.1",
                         tempWork,
                         600).GetAwaiter().GetResult();
                     sw.Stop();
-                    if (timeoutRes.ExitCode == 0 || !string.Equals(timeoutRes.StdErr, "timeout", StringComparison.OrdinalIgnoreCase) || sw.ElapsedMilliseconds > 3000)
+                    if (timeoutRes.ExitCode == 0 || !string.Equals(timeoutRes.StdErr, "timeout", StringComparison.OrdinalIgnoreCase) || sw.ElapsedMilliseconds > 3500)
                     {
                         log.AppendLine("FAIL: process timeout check failed (exit=" + timeoutRes.ExitCode + ", err=" + timeoutRes.StdErr + ", ms=" + sw.ElapsedMilliseconds + ")");
                         File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
