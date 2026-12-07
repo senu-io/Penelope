@@ -29,21 +29,37 @@ export interface Code128Spec {
   bars: Code128Bar[];
 }
 
-export function encodeCode128B(rawValue: string): Code128Spec {
+export function isValidCode128BValue(rawValue: string): boolean {
   const trimmed = rawValue.trim();
-  const normalized = trimmed.length > 0 ? trimmed : 'N/A';
+  if (trimmed.length === 0) {
+    return false;
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed.charCodeAt(i);
+    if (ch < 32 || ch > 126) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function encodeCode128B(rawValue: string): Code128Spec {
+  const normalized = rawValue.trim();
+  if (normalized.length === 0) {
+    throw new Error('Barcode value cannot be empty.');
+  }
 
   const codes: number[] = [CODE128_START_B];
   let checksum = CODE128_START_B;
-  let cleanText = '';
 
   for (let i = 0; i < normalized.length; i += 1) {
     const ch = normalized.charCodeAt(i);
-    const safeChar = ch >= 32 && ch <= 126 ? ch : 63; // '?' fallback for non-printable
-    const sym = safeChar - 32;
+    if (ch < 32 || ch > 126) {
+      throw new Error('Code-128B supports printable ASCII characters only.');
+    }
+    const sym = ch - 32;
     codes.push(sym);
     checksum += sym * (i + 1);
-    cleanText += String.fromCharCode(safeChar);
   }
 
   codes.push(checksum % 103);
@@ -65,7 +81,7 @@ export function encodeCode128B(rawValue: string): Code128Spec {
 
   const totalModules = cursor + CODE128_QUIET_ZONE;
   return {
-    value: cleanText,
+    value: normalized,
     totalModules,
     quietZone: CODE128_QUIET_ZONE,
     bars,
@@ -81,25 +97,35 @@ export function renderCode128Svg(rawValue: string, height = 56): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${spec.totalModules} ${height}" shape-rendering="crispEdges"><rect width="${spec.totalModules}" height="${height}" fill="#ffffff"/>${rects}</svg>`;
 }
 
-// iso/iec 18004 qr code encoder (versions 1..6, byte mode, ecc level m)
+// iso/iec 18004 qr code encoder (versions 1..12, byte mode, ecc level m)
 interface QrVersionInfo {
   version: number;
   size: number;
   maxBytes: number;
-  blocks: number;
-  dataPerBlock: number;
+  g1Blocks: number;
+  g1Data: number;
+  g2Blocks: number;
+  g2Data: number;
   ecPerBlock: number;
   alignmentCenters: readonly number[];
 }
 
 const QR_VERSIONS_M: readonly QrVersionInfo[] = [
-  { version: 1, size: 21, maxBytes: 14, blocks: 1, dataPerBlock: 16, ecPerBlock: 10, alignmentCenters: [] },
-  { version: 2, size: 25, maxBytes: 26, blocks: 1, dataPerBlock: 28, ecPerBlock: 16, alignmentCenters: [6, 18] },
-  { version: 3, size: 29, maxBytes: 42, blocks: 1, dataPerBlock: 44, ecPerBlock: 26, alignmentCenters: [6, 22] },
-  { version: 4, size: 33, maxBytes: 62, blocks: 2, dataPerBlock: 32, ecPerBlock: 18, alignmentCenters: [6, 26] },
-  { version: 5, size: 37, maxBytes: 84, blocks: 2, dataPerBlock: 43, ecPerBlock: 24, alignmentCenters: [6, 30] },
-  { version: 6, size: 41, maxBytes: 106, blocks: 4, dataPerBlock: 27, ecPerBlock: 16, alignmentCenters: [6, 34] },
+  { version: 1, size: 21, maxBytes: 14, g1Blocks: 1, g1Data: 16, g2Blocks: 0, g2Data: 0, ecPerBlock: 10, alignmentCenters: [] },
+  { version: 2, size: 25, maxBytes: 26, g1Blocks: 1, g1Data: 28, g2Blocks: 0, g2Data: 0, ecPerBlock: 16, alignmentCenters: [6, 18] },
+  { version: 3, size: 29, maxBytes: 42, g1Blocks: 1, g1Data: 44, g2Blocks: 0, g2Data: 0, ecPerBlock: 26, alignmentCenters: [6, 22] },
+  { version: 4, size: 33, maxBytes: 62, g1Blocks: 2, g1Data: 32, g2Blocks: 0, g2Data: 0, ecPerBlock: 18, alignmentCenters: [6, 26] },
+  { version: 5, size: 37, maxBytes: 84, g1Blocks: 2, g1Data: 43, g2Blocks: 0, g2Data: 0, ecPerBlock: 24, alignmentCenters: [6, 30] },
+  { version: 6, size: 41, maxBytes: 106, g1Blocks: 4, g1Data: 27, g2Blocks: 0, g2Data: 0, ecPerBlock: 16, alignmentCenters: [6, 34] },
+  { version: 7, size: 45, maxBytes: 122, g1Blocks: 4, g1Data: 31, g2Blocks: 0, g2Data: 0, ecPerBlock: 18, alignmentCenters: [6, 22, 38] },
+  { version: 8, size: 49, maxBytes: 152, g1Blocks: 2, g1Data: 38, g2Blocks: 2, g2Data: 39, ecPerBlock: 22, alignmentCenters: [6, 24, 42] },
+  { version: 9, size: 53, maxBytes: 180, g1Blocks: 3, g1Data: 36, g2Blocks: 2, g2Data: 37, ecPerBlock: 22, alignmentCenters: [6, 26, 46] },
+  { version: 10, size: 57, maxBytes: 213, g1Blocks: 4, g1Data: 43, g2Blocks: 1, g2Data: 44, ecPerBlock: 26, alignmentCenters: [6, 28, 50] },
+  { version: 11, size: 61, maxBytes: 251, g1Blocks: 1, g1Data: 50, g2Blocks: 4, g2Data: 51, ecPerBlock: 30, alignmentCenters: [6, 30, 54] },
+  { version: 12, size: 65, maxBytes: 287, g1Blocks: 6, g1Data: 36, g2Blocks: 2, g2Data: 37, ecPerBlock: 22, alignmentCenters: [6, 32, 58] },
 ];
+
+export const QR_MAX_BYTES = QR_VERSIONS_M[QR_VERSIONS_M.length - 1].maxBytes;
 
 const QR_QUIET_ZONE = 4;
 
@@ -170,7 +196,8 @@ function toUtf8Bytes(input: string): Uint8Array {
 }
 
 function buildCodewords(bytes: Uint8Array, ver: QrVersionInfo): Uint8Array {
-  const totalData = ver.blocks * ver.dataPerBlock;
+  const totalBlocks = ver.g1Blocks + ver.g2Blocks;
+  const totalData = ver.g1Blocks * ver.g1Data + ver.g2Blocks * ver.g2Data;
   const bits: number[] = [];
 
   const pushBits = (val: number, len: number) => {
@@ -179,9 +206,9 @@ function buildCodewords(bytes: Uint8Array, ver: QrVersionInfo): Uint8Array {
     }
   };
 
-  // byte mode indicator (0100) + 8-bit length
+  // byte mode indicator (0100) + 8-bit length (v1..9) or 16-bit length (v10..12)
   pushBits(0b0100, 4);
-  pushBits(bytes.length, 8);
+  pushBits(bytes.length, ver.version >= 10 ? 16 : 8);
   for (let i = 0; i < bytes.length; i += 1) {
     pushBits(bytes[i], 8);
   }
@@ -213,30 +240,51 @@ function buildCodewords(bytes: Uint8Array, ver: QrVersionInfo): Uint8Array {
     padIdx += 1;
   }
 
-  // split into blocks, compute ec, and interleave
+  // split into group 1 + group 2 blocks, compute ec, and interleave
   const dataBlocks: Uint8Array[] = [];
   const ecBlocks: Uint8Array[] = [];
-  for (let b = 0; b < ver.blocks; b += 1) {
-    const start = b * ver.dataPerBlock;
-    const slice = data.subarray(start, start + ver.dataPerBlock);
+  let cursor = 0;
+  for (let b = 0; b < ver.g1Blocks; b += 1) {
+    const slice = data.subarray(cursor, cursor + ver.g1Data);
+    cursor += ver.g1Data;
+    dataBlocks.push(slice);
+    ecBlocks.push(rsComputeEc(slice, ver.ecPerBlock));
+  }
+  for (let b = 0; b < ver.g2Blocks; b += 1) {
+    const slice = data.subarray(cursor, cursor + ver.g2Data);
+    cursor += ver.g2Data;
     dataBlocks.push(slice);
     ecBlocks.push(rsComputeEc(slice, ver.ecPerBlock));
   }
 
-  const result = new Uint8Array(totalData + ver.blocks * ver.ecPerBlock);
+  const result = new Uint8Array(totalData + totalBlocks * ver.ecPerBlock);
+  const maxBlockData = Math.max(ver.g1Data, ver.g2Blocks > 0 ? ver.g2Data : 0);
   let out = 0;
-  for (let i = 0; i < ver.dataPerBlock; i += 1) {
-    for (let b = 0; b < ver.blocks; b += 1) {
-      result[out++] = dataBlocks[b][i];
+  for (let i = 0; i < maxBlockData; i += 1) {
+    for (let b = 0; b < totalBlocks; b += 1) {
+      if (i < dataBlocks[b].length) {
+        result[out++] = dataBlocks[b][i];
+      }
     }
   }
   for (let i = 0; i < ver.ecPerBlock; i += 1) {
-    for (let b = 0; b < ver.blocks; b += 1) {
+    for (let b = 0; b < totalBlocks; b += 1) {
       result[out++] = ecBlocks[b][i];
     }
   }
 
   return result;
+}
+
+function versionInfoBits(version: number): number {
+  // bch(18,6) with generator 0x1f25 for qr versions 7..40
+  let rem = version << 12;
+  for (let i = 5; i >= 0; i -= 1) {
+    if ((rem >>> (i + 12)) & 1) {
+      rem ^= 0x1f25 << i;
+    }
+  }
+  return (version << 12) | rem;
 }
 
 function formatInfoBits(mask: number): number {
@@ -324,15 +372,17 @@ export interface QrMatrix {
 
 export function encodeQrMatrix(rawValue: string): QrMatrix {
   const text = rawValue.trim().length > 0 ? rawValue.trim() : 'N/A';
-  let bytes = toUtf8Bytes(text);
-  const maxAllowed = QR_VERSIONS_M[QR_VERSIONS_M.length - 1].maxBytes;
-  if (bytes.length > maxAllowed) {
-    bytes = bytes.subarray(0, maxAllowed);
+  const bytes = toUtf8Bytes(text);
+  if (bytes.length > QR_MAX_BYTES) {
+    throw new Error(
+      `QR payload exceeds maximum capacity of ${QR_MAX_BYTES} bytes (got ${bytes.length} bytes).`,
+    );
   }
 
-  const ver =
-    QR_VERSIONS_M.find((entry) => bytes.length <= entry.maxBytes) ??
-    QR_VERSIONS_M[QR_VERSIONS_M.length - 1];
+  const ver = QR_VERSIONS_M.find((entry) => bytes.length <= entry.maxBytes);
+  if (!ver) {
+    throw new Error(`No QR version available for ${bytes.length} bytes.`);
+  }
   const n = ver.size;
   const codewords = buildCodewords(bytes, ver);
 
@@ -395,6 +445,18 @@ export function encodeQrMatrix(rawValue: string): QrMatrix {
     setFunc(i, 8, false);
   }
   setFunc(4 * ver.version + 9, 8, true);
+
+  // 18-bit version info blocks for versions 7..12
+  if (ver.version >= 7) {
+    const vBits = versionInfoBits(ver.version);
+    for (let i = 0; i < 18; i += 1) {
+      const bit = ((vBits >>> i) & 1) === 1;
+      const r = Math.floor(i / 3);
+      const c = i % 3;
+      setFunc(r, n - 11 + c, bit);
+      setFunc(n - 11 + c, r, bit);
+    }
+  }
 
   // zig-zag data placement
   let bitIndex = 0;

@@ -239,4 +239,72 @@ describe('CatalogPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Print labels' }));
     expect(printSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('blocks product creation when opening stock quantity is invalid instead of silently skipping it', async () => {
+    const user = userEvent.setup();
+    let postCalls = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/me')) return jsonResponse(makeAuth('manager'));
+      if (url.endsWith('/api/v1/categories')) return jsonResponse(CATEGORIES);
+      if (url.endsWith('/api/v1/products') && init?.method === 'POST') {
+        postCalls += 1;
+        return jsonResponse(SAMPLE_PRODUCT, 201);
+      }
+      if (url.includes('/api/v1/products')) {
+        return jsonResponse({ items: [SAMPLE_PRODUCT], total: 1, limit: 25, offset: 0 });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderCatalog('/catalog');
+
+    await user.click(await screen.findByRole('button', { name: 'New product' }));
+    const drawer = await screen.findByRole('dialog', { name: 'New product' });
+
+    await user.type(within(drawer).getByLabelText('SKU'), 'NEW-200');
+    await user.type(within(drawer).getByLabelText('Product name'), 'Hex Bolt');
+    await user.type(within(drawer).getByLabelText('Bin location'), 'B-01-01');
+
+    const initQtyInput = within(drawer).getByLabelText('Initial quantity');
+    for (const badQty of ['abc', '-5', '10,5']) {
+      await user.clear(initQtyInput);
+      await user.type(initQtyInput, badQty);
+      await user.click(within(drawer).getByRole('button', { name: 'Create product' }));
+      expect(await within(drawer).findByRole('alert')).toHaveTextContent(/positive number/i);
+    }
+
+    expect(postCalls).toBe(0);
+  });
+
+  it('warns and omits 1D barcode bars when a product barcode has non-ASCII characters', async () => {
+    const user = userEvent.setup();
+    const nonAsciiProduct: ProductResponse = {
+      ...SAMPLE_PRODUCT,
+      barcode: 'SKU-€1',
+    };
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/api/v1/auth/me')) return jsonResponse(makeAuth('operator'));
+      if (url.endsWith('/api/v1/categories')) return jsonResponse(CATEGORIES);
+      if (url.includes('/api/v1/products')) {
+        return jsonResponse({ items: [nonAsciiProduct], total: 1, limit: 25, offset: 0 });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderCatalog('/catalog');
+
+    const table = await screen.findByRole('region', { name: 'Product catalog table' });
+    await user.click(await within(table).findByRole('button', { name: 'Label' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'Print SKU labels' });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/Code-128B/i);
+    expect(
+      within(dialog).queryByRole('img', { name: /Code 128 barcode/i }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole('img', { name: 'QR code for HV-204-BRG' }).length).toBeGreaterThan(0);
+  });
 });

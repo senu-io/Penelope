@@ -4,6 +4,7 @@ import { ModalDialog } from '../../components/ModalDialog';
 import {
   encodeCode128B,
   encodeQrMatrix,
+  isValidCode128BValue,
   qrMatrixToPath,
   type Code128Spec,
 } from '../../lib/barcodes';
@@ -19,8 +20,8 @@ interface LabelTileProps {
   name: string;
   bin: string;
   barcodeValue: string;
-  code128: Code128Spec;
-  qrPath: string;
+  code128: Code128Spec | null;
+  qrPath: string | null;
   qrFullSize: number;
 }
 
@@ -45,33 +46,45 @@ function LabelTile({
 
       <div className="mt-3 flex items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <svg
-            role="img"
-            aria-label={`Code 128 barcode for ${barcodeValue}`}
-            viewBox={`0 0 ${code128.totalModules} 52`}
-            shapeRendering="crispEdges"
-            className="h-12 w-full bg-white"
-          >
-            <rect width={code128.totalModules} height={52} fill="#ffffff" />
-            {code128.bars.map((bar, idx) => (
-              <rect key={idx} x={bar.x} y={0} width={bar.w} height={52} fill="#000000" />
-            ))}
-          </svg>
+          {code128 ? (
+            <svg
+              role="img"
+              aria-label={`Code 128 barcode for ${barcodeValue}`}
+              viewBox={`0 0 ${code128.totalModules} 52`}
+              shapeRendering="crispEdges"
+              className="h-12 w-full bg-white"
+            >
+              <rect width={code128.totalModules} height={52} fill="#ffffff" />
+              {code128.bars.map((bar, idx) => (
+                <rect key={idx} x={bar.x} y={0} width={bar.w} height={52} fill="#000000" />
+              ))}
+            </svg>
+          ) : (
+            <div className="flex h-12 items-center justify-center rounded border border-dashed border-[#cccccc] px-2 text-center text-[11px] text-[#555555]">
+              1D barcode unavailable (ASCII required)
+            </div>
+          )}
           <p className="mt-1 text-center font-mono text-xs tabular-nums text-[#111111]">
             {barcodeValue}
           </p>
         </div>
 
-        <svg
-          role="img"
-          aria-label={`QR code for ${sku}`}
-          viewBox={`0 0 ${qrFullSize} ${qrFullSize}`}
-          shapeRendering="crispEdges"
-          className="h-[72px] w-[72px] shrink-0 bg-white"
-        >
-          <rect width={qrFullSize} height={qrFullSize} fill="#ffffff" />
-          <path d={qrPath} fill="#000000" />
-        </svg>
+        {qrPath ? (
+          <svg
+            role="img"
+            aria-label={`QR code for ${sku}`}
+            viewBox={`0 0 ${qrFullSize} ${qrFullSize}`}
+            shapeRendering="crispEdges"
+            className="h-[72px] w-[72px] shrink-0 bg-white"
+          >
+            <rect width={qrFullSize} height={qrFullSize} fill="#ffffff" />
+            <path d={qrPath} fill="#000000" />
+          </svg>
+        ) : (
+          <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded border border-dashed border-[#cccccc] p-1 text-center text-[11px] text-[#555555]">
+            QR too long
+          </div>
+        )}
       </div>
     </div>
   );
@@ -91,12 +104,28 @@ export function LabelPrintModal({ product, onClose }: LabelPrintModalProps) {
       return null;
     }
     const barcodeValue = product.barcode || product.sku;
-    const code128 = encodeCode128B(barcodeValue);
+    let code128: Code128Spec | null = null;
+    let code128Error: string | null = null;
+    if (isValidCode128BValue(barcodeValue)) {
+      code128 = encodeCode128B(barcodeValue);
+    } else {
+      code128Error =
+        'Barcode contains characters unsupported by Code-128B. Update the barcode to printable ASCII to print a 1D barcode.';
+    }
+
     const qrPayload = `SKU:${product.sku}|BC:${barcodeValue}|BIN:${product.bin_location || 'UNASSIGNED'}`;
-    const qrMatrix = encodeQrMatrix(qrPayload);
-    const qrPath = qrMatrixToPath(qrMatrix);
-    const qrFullSize = qrMatrix.size + qrMatrix.quietZone * 2;
-    return { barcodeValue, code128, qrPath, qrFullSize };
+    let qrPath: string | null = null;
+    let qrFullSize = 29;
+    let qrError: string | null = null;
+    try {
+      const qrMatrix = encodeQrMatrix(qrPayload);
+      qrPath = qrMatrixToPath(qrMatrix);
+      qrFullSize = qrMatrix.size + qrMatrix.quietZone * 2;
+    } catch (err) {
+      qrError = err instanceof Error ? err.message : 'Unable to encode QR payload.';
+    }
+
+    return { barcodeValue, code128, code128Error, qrPath, qrFullSize, qrError };
   }, [product]);
 
   if (!product || !encoded) {
@@ -138,6 +167,16 @@ export function LabelPrintModal({ product, onClose }: LabelPrintModalProps) {
             Monochrome label sheet formats automatically when printed.
           </p>
         </div>
+
+        {(encoded.code128Error || encoded.qrError) && (
+          <div
+            role="alert"
+            className="space-y-1 rounded-control border border-state-warning bg-page px-3 py-2 text-xs text-state-warning"
+          >
+            {encoded.code128Error && <p>{encoded.code128Error}</p>}
+            {encoded.qrError && <p>{encoded.qrError}</p>}
+          </div>
+        )}
 
         <div>
           <p className="mb-2 text-xs font-medium text-quiet">Preview</p>

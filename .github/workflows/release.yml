@@ -6,11 +6,16 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  verify:
+    name: Verify Commit (Full CI)
+    uses: ./.github/workflows/ci.yml
+
   frontend:
     name: Build Frontend Bundle
+    needs: verify
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -30,14 +35,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Audit runtime dependencies
-        run: npm audit --omit=dev
-
-      - name: Type-check, build, and test
-        run: |
-          npm run typecheck
-          npm run build
-          npm test
+      - name: Build production bundle
+        run: npm run build
 
       - name: Upload frontend dist
         uses: actions/upload-artifact@v4
@@ -47,8 +46,8 @@ jobs:
           if-no-files-found: error
 
   package:
-    name: Package (${{ matrix.target }})
-    needs: frontend
+    name: Package & Smoke Test (${{ matrix.target }})
+    needs: [verify, frontend]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -103,6 +102,70 @@ jobs:
           chmod +x "${stage}/penelope-panel.sh"
           tar -czf "${stage}.tar.gz" "${stage}"
 
+      - name: Smoke-test extracted Linux release archive
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          stage="penelope-${tag}-${{ matrix.target }}"
+          smoke_dir="$(mktemp -d)"
+          backend_pid=""
+          cleanup() {
+            if [[ -n "${backend_pid}" ]]; then
+              kill "${backend_pid}" 2>/dev/null || true
+            fi
+            if [[ -d "${smoke_dir}/${stage}" ]]; then
+              (cd "${smoke_dir}/${stage}" && docker compose down -v) >/dev/null 2>&1 || true
+            fi
+            rm -rf "${smoke_dir}"
+          }
+          trap cleanup EXIT
+
+          tar -xzf "${stage}.tar.gz" -C "${smoke_dir}"
+          cd "${smoke_dir}/${stage}"
+
+          ./penelope-panel.sh --check
+          ./penelope-panel.sh --init-env
+          test -f .env
+          ! grep -q 'CHANGE_ME_' .env
+
+          ./penelope-panel.sh --start-postgres
+
+          RUN_MIGRATIONS_ON_STARTUP=true \
+          BOOTSTRAP_INITIAL_ADMIN=true \
+          FRONTEND_DIST_DIR="./dist" \
+          ./penelope-backend > smoke-backend.log 2>&1 &
+          backend_pid=$!
+
+          ready=0
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/health/ready >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "${ready}" -ne 1 ]]; then
+            cat smoke-backend.log
+            exit 1
+          fi
+
+          # verify spa html is served with no-cache
+          curl -fsS -D html-headers.txt http://127.0.0.1:8080/ -o index-out.html
+          grep -qi '<!doctype html>' index-out.html
+          grep -qi '^cache-control:.*no-cache' html-headers.txt
+
+          # verify hashed asset under /assets/ gets immutable caching
+          asset_path="$(grep -oE '/assets/[^"'\'' ]+\.(js|css)' index-out.html | head -n 1)"
+          test -n "${asset_path}"
+          curl -fsS -D asset-headers.txt "http://127.0.0.1:8080${asset_path}" -o /dev/null
+          grep -qi '^cache-control:.*immutable' asset-headers.txt
+
+          # verify api health retains no-store
+          curl -fsS -D api-headers.txt http://127.0.0.1:8080/api/v1/health/ready -o /dev/null
+          grep -qi '^cache-control:.*no-store' api-headers.txt
+
       - name: Assemble Windows release archive
         if: matrix.archive == 'zip'
         shell: pwsh
@@ -119,6 +182,29 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path $stage -DestinationPath "$stage.zip" -Force
 
+      - name: Smoke-test extracted Windows release archive
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:GITHUB_REF_NAME
+          $stage = "penelope-$tag-${{ matrix.target }}"
+          $smokeDir = Join-Path $env:RUNNER_TEMP "penelope-win-smoke"
+          if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
+          Expand-Archive -Path "$stage.zip" -DestinationPath $smokeDir -Force
+          $extracted = Join-Path $smokeDir $stage
+          $panelExe = Join-Path $extracted "Penelope Control Panel.exe"
+          $backendExe = Join-Path $extracted "penelope-backend.exe"
+          if (-not (Test-Path $panelExe)) { throw "Missing Penelope Control Panel.exe in archive" }
+          if (-not (Test-Path $backendExe)) { throw "Missing penelope-backend.exe in archive" }
+          $proc = Start-Process -FilePath $panelExe -ArgumentList '--self-test', $extracted -Wait -PassThru
+          $logFile = Join-Path $extracted "panel-selftest.log"
+          if (Test-Path $logFile) { Get-Content $logFile }
+          if ($proc.ExitCode -ne 0) {
+            throw "Extracted Windows control panel self-test failed with exit code $($proc.ExitCode)"
+          }
+          Remove-Item -Recurse -Force $smokeDir
+
       - name: Upload release archive
         uses: actions/upload-artifact@v4
         with:
@@ -130,8 +216,21 @@ jobs:
     name: Publish GitHub Release
     needs: package
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Lint release notes copy
+        run: node scripts/check-release-notes.mjs
+
       - name: Download packaged archives
         uses: actions/download-artifact@v4
         with:
@@ -144,15 +243,20 @@ jobs:
         run: sha256sum penelope-* > SHA256SUMS.txt
 
       - name: Create GitHub Release
-        working-directory: release-assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          args=(--repo "${GITHUB_REPOSITORY}" --title "Penelope ${tag}" --generate-notes)
-          # mark tags with a prerelease suffix (like -alpha.1) as prerelease
+          notes_file=".github/release-notes/${tag}.md"
+          args=(--repo "${GITHUB_REPOSITORY}" --title "Penelope ${tag}")
+          if [[ -f "${notes_file}" ]]; then
+            args+=(--notes-file "${notes_file}")
+          else
+            args+=(--generate-notes)
+          fi
+          # mark tags with a prerelease suffix (like -alpha.3) as prerelease
           if [[ "${tag}" == *-* ]]; then
             args+=(--prerelease)
           fi
-          gh release create "${tag}" "${args[@]}" penelope-* SHA256SUMS.txt
+          gh release create "${tag}" "${args[@]}" release-assets/penelope-* release-assets/SHA256SUMS.txt

@@ -140,6 +140,44 @@ export function ProductDrawer({ open, product, categories, onClose }: ProductDra
       setError('Bin location is required.');
       return;
     }
+    if (cleanBarcode && !/^[\x21-\x7E]{4,64}$/.test(cleanBarcode)) {
+      setError('Barcode must be 4 to 64 printable ASCII characters without spaces.');
+      return;
+    }
+
+    if (!isEdit) {
+      const initQtyTrimmed = initialQuantity.trim();
+      const initCostTrimmed = initialUnitCost.trim();
+      const hasOpeningFields = Boolean(
+        initQtyTrimmed || initCostTrimmed || initialRefCode.trim() || initialReason.trim(),
+      );
+
+      if (hasOpeningFields) {
+        if (!initQtyTrimmed) {
+          setError('Enter an initial quantity to record opening stock, or clear the opening stock fields.');
+          return;
+        }
+        const parsedQty = Number(initQtyTrimmed);
+        if (!/^\d+(\.\d+)?$/.test(initQtyTrimmed) || !Number.isFinite(parsedQty) || parsedQty <= 0) {
+          setError(
+            'Initial quantity must be a positive number using a dot for decimals, or leave blank for zero opening stock.',
+          );
+          return;
+        }
+        const fractionalEnabled = unitSupportsFractional(baseUnit) && allowFractional;
+        if (!fractionalEnabled && initQtyTrimmed.includes('.') && !/^\d+(\.0+)?$/.test(initQtyTrimmed)) {
+          setError('Whole-unit products require an integer initial quantity.');
+          return;
+        }
+        if (initCostTrimmed) {
+          const parsedCost = Number(initCostTrimmed);
+          if (!/^\d+(\.\d+)?$/.test(initCostTrimmed) || !Number.isFinite(parsedCost) || parsedCost < 0) {
+            setError('Initial unit cost must be a non-negative number using a dot for decimals.');
+            return;
+          }
+        }
+      }
+    }
 
     setSaving(true);
     setError(null);
@@ -191,7 +229,7 @@ export function ProductDrawer({ open, product, categories, onClose }: ProductDra
         }
 
         const initQtyTrimmed = initialQuantity.trim();
-        if (initQtyTrimmed && Number(initQtyTrimmed) > 0) {
+        if (initQtyTrimmed) {
           payload.initial_quantity = initQtyTrimmed;
           payload.initial_unit_cost_eur = initialUnitCost.trim() || '0.00';
           if (initialRefCode.trim()) {

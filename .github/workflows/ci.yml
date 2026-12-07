@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -139,18 +140,55 @@ jobs:
         run: npm test
 
   control-panel-linux:
-    name: Control Panel (Linux Syntax)
+    name: Control Panel (Linux Runtime)
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate Linux control panel shell syntax
-        run: bash -n control-panel/linux/penelope-panel.sh
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Lint release notes copy
+        run: node scripts/check-release-notes.mjs
+
+      - name: Validate Linux control panel syntax and env workflows
+        run: |
+          set -euo pipefail
+          bash -n control-panel/linux/penelope-panel.sh
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "${tmp_dir}"' EXIT
+          cp .sample_env.env "${tmp_dir}/"
+          cp control-panel/linux/penelope-panel.sh "${tmp_dir}/"
+          chmod +x "${tmp_dir}/penelope-panel.sh"
+
+          "${tmp_dir}/penelope-panel.sh" --check
+          "${tmp_dir}/penelope-panel.sh" --init-env
+          test -f "${tmp_dir}/.env"
+          test "$(stat -c '%a' "${tmp_dir}/.env")" = "600"
+          ! grep -q 'CHANGE_ME_' "${tmp_dir}/.env"
+
+          orig_pw="$(grep '^POSTGRES_APP_PASSWORD=' "${tmp_dir}/.env")"
+          orig_k1="$(grep '^PENELOPE_ENCRYPTION_KEYS=' "${tmp_dir}/.env")"
+          echo 'CUSTOM_SETTING=keep_me' >> "${tmp_dir}/.env"
+
+          # second init must not overwrite already-configured secrets
+          "${tmp_dir}/penelope-panel.sh" --init-env
+          grep -q '^CUSTOM_SETTING=keep_me$' "${tmp_dir}/.env"
+
+          # key rotation must create backup and preserve key 1 + db password
+          "${tmp_dir}/penelope-panel.sh" --rotate-key
+          ls "${tmp_dir}"/.env.bak.* >/dev/null
+          grep -q '^PENELOPE_ACTIVE_KEY_ID=2$' "${tmp_dir}/.env"
+          grep -Eq "^${orig_k1},2:[0-9a-f]{64}$" "${tmp_dir}/.env"
+          grep -q "^${orig_pw}$" "${tmp_dir}/.env"
+          grep -q '^CUSTOM_SETTING=keep_me$' "${tmp_dir}/.env"
 
   control-panel-windows:
-    name: Control Panel (Windows Build)
+    name: Control Panel (Windows Build & Self-Test)
     runs-on: windows-latest
 
     steps:
@@ -160,3 +198,17 @@ jobs:
       - name: Compile Windows control panel
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File control-panel\windows\build.ps1
+
+      - name: Run Windows control panel self-test
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path 'control-panel\windows\Penelope Control Panel.exe'
+          $repoDir = (Get-Location).Path
+          $proc = Start-Process -FilePath $exe -ArgumentList '--self-test', $repoDir -Wait -PassThru
+          if (Test-Path 'panel-selftest.log') {
+            Get-Content 'panel-selftest.log'
+            Remove-Item 'panel-selftest.log' -Force
+          }
+          if ($proc.ExitCode -ne 0) {
+            throw "Windows control panel self-test failed with exit code $($proc.ExitCode)"
+          }

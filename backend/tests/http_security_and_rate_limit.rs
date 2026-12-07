@@ -46,7 +46,11 @@ fn config_with_limits(cookie_secure: bool, auth_per_min: u32, api_per_min: u32) 
     .expect("valid test config")
 }
 
-fn assert_security_headers(headers: &axum::http::HeaderMap, expect_hsts: bool) {
+fn assert_security_headers_with_cache(
+    headers: &axum::http::HeaderMap,
+    expect_hsts: bool,
+    expected_cache_control: &str,
+) {
     assert_eq!(headers.get("content-security-policy").unwrap(), CSP_POLICY);
     assert_eq!(
         headers.get(header::X_CONTENT_TYPE_OPTIONS).unwrap(),
@@ -61,7 +65,10 @@ fn assert_security_headers(headers: &axum::http::HeaderMap, expect_hsts: bool) {
         headers.get("permissions-policy").unwrap(),
         PERMISSIONS_POLICY
     );
-    assert_eq!(headers.get(header::CACHE_CONTROL).unwrap(), "no-store");
+    assert_eq!(
+        headers.get(header::CACHE_CONTROL).unwrap(),
+        expected_cache_control
+    );
     if expect_hsts {
         assert_eq!(
             headers.get(header::STRICT_TRANSPORT_SECURITY).unwrap(),
@@ -70,6 +77,10 @@ fn assert_security_headers(headers: &axum::http::HeaderMap, expect_hsts: bool) {
     } else {
         assert!(headers.get(header::STRICT_TRANSPORT_SECURITY).is_none());
     }
+}
+
+fn assert_security_headers(headers: &axum::http::HeaderMap, expect_hsts: bool) {
+    assert_security_headers_with_cache(headers, expect_hsts, "no-store");
 }
 
 fn with_peer_ip(builder: axum::http::request::Builder, ip: [u8; 4], body: Body) -> Request<Body> {
@@ -565,7 +576,7 @@ async fn spa_static_serving_handles_assets_client_routes_and_keeps_api_404s_json
         .await
         .unwrap();
     assert_eq!(root_res.status(), StatusCode::OK);
-    assert_security_headers(root_res.headers(), false);
+    assert_security_headers_with_cache(root_res.headers(), false, "no-cache");
     let root_bytes = axum::body::to_bytes(root_res.into_body(), usize::MAX)
         .await
         .unwrap();
@@ -573,7 +584,7 @@ async fn spa_static_serving_handles_assets_client_routes_and_keeps_api_404s_json
         .unwrap()
         .contains("penelope-spa"));
 
-    // static assets stay exempt from the 1/min api rate limit
+    // static assets stay exempt from the 1/min api rate limit and get immutable caching
     for _ in 0..3 {
         let asset_res = app
             .clone()
@@ -585,7 +596,11 @@ async fn spa_static_serving_handles_assets_client_routes_and_keeps_api_404s_json
             .await
             .unwrap();
         assert_eq!(asset_res.status(), StatusCode::OK);
-        assert_security_headers(asset_res.headers(), false);
+        assert_security_headers_with_cache(
+            asset_res.headers(),
+            false,
+            "public, max-age=31536000, immutable",
+        );
         let asset_bytes = axum::body::to_bytes(asset_res.into_body(), usize::MAX)
             .await
             .unwrap();
@@ -594,6 +609,19 @@ async fn spa_static_serving_handles_assets_client_routes_and_keeps_api_404s_json
             "console.log('ok');"
         );
     }
+
+    // missing asset falls back to index.html and must not be cached as immutable
+    let missing_asset_res = app
+        .clone()
+        .oneshot(with_peer_ip(
+            Request::builder().uri("/assets/nonexistent.js"),
+            peer_ip,
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(missing_asset_res.status(), StatusCode::OK);
+    assert_security_headers_with_cache(missing_asset_res.headers(), false, "no-cache");
 
     let client_route_res = app
         .clone()
@@ -622,6 +650,7 @@ async fn spa_static_serving_handles_assets_client_routes_and_keeps_api_404s_json
         .await
         .unwrap();
     assert_eq!(unknown_v1.status(), StatusCode::NOT_FOUND);
+    assert_security_headers(unknown_v1.headers(), false);
     let v1_json = common::json_body(unknown_v1).await;
     assert_eq!(v1_json["error"]["code"], "ROUTE_NOT_FOUND");
 

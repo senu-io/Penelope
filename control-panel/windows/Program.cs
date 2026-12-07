@@ -19,8 +19,16 @@ namespace PenelopeControlPanel
         private static extern bool SetProcessDPIAware();
 
         [STAThread]
-        private static void Main()
+        private static int Main(string[] args)
         {
+            if (args != null && args.Length >= 1 && string.Equals(args[0], "--self-test", StringComparison.OrdinalIgnoreCase))
+            {
+                string dir = (args.Length >= 2 && !string.IsNullOrWhiteSpace(args[1]))
+                    ? args[1]
+                    : Path.GetDirectoryName(Application.ExecutablePath);
+                return ControlPanelForm.RunSelfTest(dir);
+            }
+
             try
             {
                 SetProcessDPIAware();
@@ -32,11 +40,15 @@ namespace PenelopeControlPanel
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new ControlPanelForm());
+            return 0;
         }
     }
 
     internal sealed class ControlPanelForm : Form
     {
+        private const string AppVersion = "v1.0.0-alpha.3";
+        private const int PostgresReadyTimeoutSeconds = 90;
+
         // tideline palette colors
         private static readonly Color BgPage = Color.FromArgb(244, 246, 245);
         private static readonly Color BgCard = Color.White;
@@ -130,6 +142,12 @@ namespace PenelopeControlPanel
             {
                 exeDir = Directory.GetCurrentDirectory();
             }
+            ResolveAppLayoutForDir(exeDir, out isReleaseBundle, out appRoot);
+        }
+
+        internal static void ResolveAppLayoutForDir(string startDir, out bool isReleaseBundle, out string appRoot)
+        {
+            string exeDir = string.IsNullOrWhiteSpace(startDir) ? Directory.GetCurrentDirectory() : Path.GetFullPath(startDir);
 
             if (File.Exists(Path.Combine(exeDir, "penelope-backend.exe")) &&
                 File.Exists(Path.Combine(exeDir, "dist", "index.html")))
@@ -227,8 +245,8 @@ namespace PenelopeControlPanel
 
             Label lblSub = new Label();
             lblSub.Text = _isReleaseBundle
-                ? "v1.0.0-alpha.2  |  Self-Hosted Release Control Panel"
-                : "v1.0.0-alpha.2  |  Local Stack & Test Runner";
+                ? AppVersion + "  |  Self-Hosted Release Control Panel"
+                : AppVersion + "  |  Local Stack & Test Runner";
             lblSub.UseMnemonic = false;
             lblSub.ForeColor = BorderMist;
             lblSub.Font = new Font("Segoe UI", 8.5f, FontStyle.Regular);
@@ -411,6 +429,7 @@ namespace PenelopeControlPanel
                 sidebar.Controls.Add(BuildSectionCard("Configuration", new Control[]
                 {
                     MakeSideButton("Initialize .env (Auto-Secrets)", AmberAccent, Color.White, delegate { InitializeEnvFile(); }),
+                    MakeSideButton("Rotate Encryption Key", BgPage, TextPrimary, delegate { RotateEncryptionKeyInteractive(); }),
                     MakeSideButton("Open .env in Notepad", BgPage, TextPrimary, delegate { OpenEnvFile(); }),
                     MakeSideButton("Open Install Folder", BgPage, TextPrimary, delegate { OpenAppFolder(); })
                 }));
@@ -633,7 +652,7 @@ namespace PenelopeControlPanel
 
         private async void OnFormLoad(object sender, EventArgs e)
         {
-            AppendLog(_logSystem, "Penelope Control Panel v1.0.0-alpha.2 initialized.", LogTextInfo);
+            AppendLog(_logSystem, "Penelope Control Panel " + AppVersion + " initialized.", LogTextInfo);
             AppendLog(_logSystem, "Layout: " + (_isReleaseBundle ? "Pre-Built Release Bundle" : "Source Repository") + " (" + _appRoot + ")", LogTextDefault);
 
             string envPath = Path.Combine(_appRoot, ".env");
@@ -693,16 +712,41 @@ namespace PenelopeControlPanel
             return sb.ToString();
         }
 
-        private void InitializeEnvFile()
+        internal static string CreateEnvBackup(string envPath)
         {
-            string samplePath = Path.Combine(_appRoot, ".sample_env.env");
-            string envPath = Path.Combine(_appRoot, ".env");
+            string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            string dir = Path.GetDirectoryName(envPath);
+            string baseName = ".env.bak." + stamp;
+            string backupPath = Path.Combine(dir, baseName);
+            int seq = 1;
+            while (File.Exists(backupPath))
+            {
+                backupPath = Path.Combine(dir, baseName + "_" + seq);
+                seq++;
+            }
+            File.Copy(envPath, backupPath, false);
+            return backupPath;
+        }
+
+        internal static bool InitEnvFileCore(
+            string appRoot,
+            bool isReleaseBundle,
+            bool overwriteConfigured,
+            out string adminPass,
+            out string backupPath,
+            out string errorMsg)
+        {
+            adminPass = null;
+            backupPath = null;
+            errorMsg = null;
+
+            string samplePath = Path.Combine(appRoot, ".sample_env.env");
+            string envPath = Path.Combine(appRoot, ".env");
 
             if (!File.Exists(samplePath))
             {
-                AppendLog(_logSystem, "ERROR: .sample_env.env not found at " + samplePath, LogTextError);
-                MessageBox.Show("Could not find .sample_env.env in " + _appRoot, "Init .env", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
+                errorMsg = "Could not find .sample_env.env in " + appRoot;
+                return false;
             }
 
             string sourceContent;
@@ -711,23 +755,18 @@ namespace PenelopeControlPanel
                 string existing = File.ReadAllText(envPath, Encoding.UTF8);
                 if (existing.Contains("CHANGE_ME_"))
                 {
-                    DialogResult fillRes = MessageBox.Show(
-                        ".env already exists and still has CHANGE_ME_ placeholders.\n\nReplace only the remaining placeholders with newly generated cryptographic secrets?",
-                        "Fill .env Placeholders",
-                        MessageBoxButtons.YesNo,
-                        MessageBoxIcon.Question);
-                    if (fillRes != DialogResult.Yes) return;
+                    backupPath = CreateEnvBackup(envPath);
                     sourceContent = existing;
+                }
+                else if (overwriteConfigured)
+                {
+                    backupPath = CreateEnvBackup(envPath);
+                    sourceContent = File.ReadAllText(samplePath, Encoding.UTF8);
                 }
                 else
                 {
-                    DialogResult overwriteRes = MessageBox.Show(
-                        ".env already exists with custom values.\n\nOverwrite it from .sample_env.env with freshly generated secrets?\n(If Postgres was already initialized with old passwords, you will also need to click 'Reset DB Volume'.)",
-                        "Overwrite .env?",
-                        MessageBoxButtons.YesNo,
-                        MessageBoxIcon.Warning);
-                    if (overwriteRes != DialogResult.Yes) return;
-                    sourceContent = File.ReadAllText(samplePath, Encoding.UTF8);
+                    errorMsg = ".env is already configured.";
+                    return false;
                 }
             }
             else
@@ -740,9 +779,12 @@ namespace PenelopeControlPanel
             string pgApp = RandomHex(16);
             string sessionSecret = RandomHex(32);
             string encKey = RandomHex(32);
-            string adminPass = "Pen-" + RandomHex(8);
+            string generatedAdminPass = "Pen-" + RandomHex(8);
 
-            bool replacedAdminPass = sourceContent.Contains("CHANGE_ME_MIN_12_CHAR_ADMIN_PASS");
+            if (sourceContent.Contains("CHANGE_ME_MIN_12_CHAR_ADMIN_PASS"))
+            {
+                adminPass = generatedAdminPass;
+            }
 
             string updated = sourceContent
                 .Replace("CHANGE_ME_BOOTSTRAP_PASSWORD", pgBoot)
@@ -750,9 +792,9 @@ namespace PenelopeControlPanel
                 .Replace("CHANGE_ME_APP_PASSWORD", pgApp)
                 .Replace("CHANGE_ME_GENERATE_64_CHAR_SECRET_WITH_OPENSSL_RAND_HEX_32", sessionSecret)
                 .Replace("CHANGE_ME_GENERATE_64_HEX_CHAR_KEY_WITH_OPENSSL_RAND_HEX_32", encKey)
-                .Replace("CHANGE_ME_MIN_12_CHAR_ADMIN_PASS", adminPass);
+                .Replace("CHANGE_ME_MIN_12_CHAR_ADMIN_PASS", generatedAdminPass);
 
-            if (_isReleaseBundle)
+            if (isReleaseBundle)
             {
                 updated = updated
                     .Replace("# FRONTEND_DIST_DIR=./dist", "FRONTEND_DIST_DIR=./dist")
@@ -762,10 +804,338 @@ namespace PenelopeControlPanel
 
             // write utf-8 without bom so dotenvy parses line 1 cleanly
             File.WriteAllText(envPath, updated, new UTF8Encoding(false));
+            return true;
+        }
+
+        internal static bool RotateEncryptionKeyCore(
+            string appRoot,
+            out int newKeyId,
+            out string backupPath,
+            out string errorMsg)
+        {
+            newKeyId = 0;
+            backupPath = null;
+            errorMsg = null;
+
+            string envPath = Path.Combine(appRoot, ".env");
+            if (!File.Exists(envPath))
+            {
+                errorMsg = ".env does not exist yet. Run Init .env first.";
+                return false;
+            }
+
+            string raw = File.ReadAllText(envPath, Encoding.UTF8);
+            if (raw.Contains("CHANGE_ME_GENERATE_64_HEX_CHAR_KEY_WITH_OPENSSL_RAND_HEX_32"))
+            {
+                errorMsg = "PENELOPE_ENCRYPTION_KEYS still contains a placeholder. Run Init .env first.";
+                return false;
+            }
+
+            string lineEnding = raw.Contains("\r\n") ? "\r\n" : "\n";
+            string[] lines = raw.Replace("\r\n", "\n").Split('\n');
+            int keysLineIdx = -1;
+            int activeLineIdx = -1;
+            string existingKeys = string.Empty;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string trimmed = lines[i].Trim();
+                if (trimmed.StartsWith("PENELOPE_ENCRYPTION_KEYS=", StringComparison.Ordinal))
+                {
+                    keysLineIdx = i;
+                    existingKeys = trimmed.Substring("PENELOPE_ENCRYPTION_KEYS=".Length).Trim();
+                }
+                else if (trimmed.StartsWith("PENELOPE_ACTIVE_KEY_ID=", StringComparison.Ordinal))
+                {
+                    activeLineIdx = i;
+                }
+            }
+
+            if (keysLineIdx < 0 || string.IsNullOrWhiteSpace(existingKeys))
+            {
+                errorMsg = "Could not find PENELOPE_ENCRYPTION_KEYS in .env.";
+                return false;
+            }
+
+            int maxId = 0;
+            string[] entries = existingKeys.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < entries.Length; i++)
+            {
+                string entry = entries[i].Trim();
+                int colon = entry.IndexOf(':');
+                if (colon <= 0)
+                {
+                    errorMsg = "Invalid PENELOPE_ENCRYPTION_KEYS entry: " + entry;
+                    return false;
+                }
+                int id;
+                if (!int.TryParse(entry.Substring(0, colon).Trim(), out id) || id <= 0)
+                {
+                    errorMsg = "Invalid encryption key id in .env: " + entry.Substring(0, colon);
+                    return false;
+                }
+                if (id > maxId) maxId = id;
+            }
+
+            newKeyId = maxId + 1;
+            string nextKey = RandomHex(32);
+
+            backupPath = CreateEnvBackup(envPath);
+            lines[keysLineIdx] = "PENELOPE_ENCRYPTION_KEYS=" + existingKeys + "," + newKeyId + ":" + nextKey;
+            if (activeLineIdx >= 0)
+            {
+                lines[activeLineIdx] = "PENELOPE_ACTIVE_KEY_ID=" + newKeyId;
+            }
+            else
+            {
+                List<string> updatedList = new List<string>(lines);
+                updatedList.Insert(keysLineIdx, "PENELOPE_ACTIVE_KEY_ID=" + newKeyId);
+                lines = updatedList.ToArray();
+            }
+
+            File.WriteAllText(envPath, string.Join(lineEnding, lines), new UTF8Encoding(false));
+            return true;
+        }
+
+        internal static int RunSelfTest(string targetDir)
+        {
+            StringBuilder log = new StringBuilder();
+            string logPath = Path.Combine(string.IsNullOrWhiteSpace(targetDir) ? Directory.GetCurrentDirectory() : targetDir, "panel-selftest.log");
+            try
+            {
+                bool isBundle;
+                string root;
+                ResolveAppLayoutForDir(targetDir, out isBundle, out root);
+                log.AppendLine("layout=" + (isBundle ? "release_bundle" : "source_repo") + " root=" + root);
+
+                string samplePath = Path.Combine(root, ".sample_env.env");
+                if (!File.Exists(samplePath))
+                {
+                    log.AppendLine("FAIL: .sample_env.env missing at " + samplePath);
+                    File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                    return 1;
+                }
+
+                string tempWork = Path.Combine(Path.GetTempPath(), "penelope_panel_selftest_" + RandomHex(6));
+                Directory.CreateDirectory(tempWork);
+                try
+                {
+                    File.Copy(samplePath, Path.Combine(tempWork, ".sample_env.env"), true);
+                    string adminPass;
+                    string backupPath;
+                    string err;
+                    if (!InitEnvFileCore(tempWork, isBundle, false, out adminPass, out backupPath, out err))
+                    {
+                        log.AppendLine("FAIL: init env failed: " + err);
+                        File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                        return 1;
+                    }
+
+                    string envPath = Path.Combine(tempWork, ".env");
+                    string envText = File.ReadAllText(envPath, Encoding.UTF8);
+                    if (envText.Contains("CHANGE_ME_") || string.IsNullOrEmpty(adminPass))
+                    {
+                        log.AppendLine("FAIL: generated .env still has placeholders or missing admin pass");
+                        File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                        return 1;
+                    }
+
+                    // verify existing configured .env is not silently overwritten
+                    string dummyPass;
+                    string dummyBackup;
+                    string refusedErr;
+                    if (InitEnvFileCore(tempWork, isBundle, false, out dummyPass, out dummyBackup, out refusedErr))
+                    {
+                        log.AppendLine("FAIL: second init unexpectedly overwrote configured .env");
+                        File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                        return 1;
+                    }
+
+                    // record original db password and key 1, append custom setting, then rotate key
+                    Match appPwMatch = Regex.Match(envText, @"^POSTGRES_APP_PASSWORD=(.+)$", RegexOptions.Multiline);
+                    Match key1Match = Regex.Match(envText, @"^PENELOPE_ENCRYPTION_KEYS=(1:[0-9a-f]{64})$", RegexOptions.Multiline);
+                    if (!appPwMatch.Success || !key1Match.Success)
+                    {
+                        log.AppendLine("FAIL: could not parse generated app password or key 1");
+                        File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                        return 1;
+                    }
+                    string origAppPw = appPwMatch.Groups[1].Value.Trim();
+                    string origKey1 = key1Match.Groups[1].Value.Trim();
+                    File.AppendAllText(envPath, Environment.NewLine + "CUSTOM_SENTINEL=keep_me" + Environment.NewLine, new UTF8Encoding(false));
+
+                    int nextId;
+                    string rotBackup;
+                    string rotErr;
+                    if (!RotateEncryptionKeyCore(tempWork, out nextId, out rotBackup, out rotErr))
+                    {
+                        log.AppendLine("FAIL: rotate key failed: " + rotErr);
+                        File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                        return 1;
+                    }
+                    if (nextId != 2 || string.IsNullOrEmpty(rotBackup) || !File.Exists(rotBackup))
+                    {
+                        log.AppendLine("FAIL: rotate key did not bump key id to 2 or write backup");
+                        File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                        return 1;
+                    }
+
+                    string rotatedText = File.ReadAllText(envPath, Encoding.UTF8);
+                    if (!rotatedText.Contains("PENELOPE_ACTIVE_KEY_ID=2") ||
+                        !rotatedText.Contains(origKey1 + ",2:") ||
+                        !rotatedText.Contains("POSTGRES_APP_PASSWORD=" + origAppPw) ||
+                        !rotatedText.Contains("CUSTOM_SENTINEL=keep_me"))
+                    {
+                        log.AppendLine("FAIL: rotate key did not preserve key 1, db password, or custom setting");
+                        File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                        return 1;
+                    }
+                    log.AppendLine("PASS: env init, overwrite protection, backup, and key rotation verified");
+
+                    // verify RunSilentCommandAsync enforces timeout on a hung child process
+                    Stopwatch sw = Stopwatch.StartNew();
+                    CommandResult timeoutRes = RunSilentCommandAsync(
+                        "powershell.exe",
+                        "-NoProfile -Command \"Start-Sleep -Seconds 5\"",
+                        tempWork,
+                        600).GetAwaiter().GetResult();
+                    sw.Stop();
+                    if (timeoutRes.ExitCode == 0 || !string.Equals(timeoutRes.StdErr, "timeout", StringComparison.OrdinalIgnoreCase) || sw.ElapsedMilliseconds > 3000)
+                    {
+                        log.AppendLine("FAIL: process timeout check failed (exit=" + timeoutRes.ExitCode + ", err=" + timeoutRes.StdErr + ", ms=" + sw.ElapsedMilliseconds + ")");
+                        File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                        return 1;
+                    }
+                    log.AppendLine("PASS: process timeout enforced in " + sw.ElapsedMilliseconds + "ms");
+                }
+                finally
+                {
+                    try { Directory.Delete(tempWork, true); } catch { }
+                }
+
+                File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    log.AppendLine("FAIL: unhandled exception: " + ex.ToString());
+                    File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+                }
+                catch { }
+                return 1;
+            }
+        }
+
+        private void RotateEncryptionKeyInteractive()
+        {
+            string envPath = Path.Combine(_appRoot, ".env");
+            if (!File.Exists(envPath))
+            {
+                MessageBox.Show(".env does not exist yet. Click 'Init .env (Secrets)' first.", "Rotate Encryption Key", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            DialogResult confirm = MessageBox.Show(
+                "Add a new 256-bit AES-256-GCM encryption key and set it as PENELOPE_ACTIVE_KEY_ID?\n\n" +
+                "All previous keys in PENELOPE_ENCRYPTION_KEYS will be preserved so existing encrypted notes remain readable. Database passwords will not be changed, and a timestamped backup of .env will be saved first.",
+                "Rotate Encryption Key",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question);
+            if (confirm != DialogResult.Yes) return;
+
+            int newKeyId;
+            string backupPath;
+            string err;
+            if (!RotateEncryptionKeyCore(_appRoot, out newKeyId, out backupPath, out err))
+            {
+                AppendLog(_logSystem, "ERROR: " + err, LogTextError);
+                MessageBox.Show(err, "Rotate Encryption Key", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            AppendLog(_logSystem, "Rotated encryption key to key_id=" + newKeyId + " (backup saved to " + Path.GetFileName(backupPath) + ").", LogTextInfo);
+            MessageBox.Show(
+                "Added encryption key " + newKeyId + " and updated PENELOPE_ACTIVE_KEY_ID=" + newKeyId + ".\n\n" +
+                "Previous keys were preserved and a backup was saved to:\n" + Path.GetFileName(backupPath) + "\n\n" +
+                "Restart Penelope Server to activate the new key.",
+                "Encryption Key Rotated",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+
+        private void InitializeEnvFile()
+        {
+            string samplePath = Path.Combine(_appRoot, ".sample_env.env");
+            string envPath = Path.Combine(_appRoot, ".env");
+
+            if (!File.Exists(samplePath))
+            {
+                AppendLog(_logSystem, "ERROR: .sample_env.env not found at " + samplePath, LogTextError);
+                MessageBox.Show("Could not find .sample_env.env in " + _appRoot, "Init .env", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            bool overwriteConfigured = false;
+            if (File.Exists(envPath))
+            {
+                string existing = File.ReadAllText(envPath, Encoding.UTF8);
+                if (existing.Contains("CHANGE_ME_"))
+                {
+                    DialogResult fillRes = MessageBox.Show(
+                        ".env already exists and still has CHANGE_ME_ placeholders.\n\nBack up .env and replace only the remaining placeholders with newly generated cryptographic secrets?",
+                        "Fill .env Placeholders",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Question);
+                    if (fillRes != DialogResult.Yes) return;
+                }
+                else
+                {
+                    DialogResult choice = MessageBox.Show(
+                        ".env is already configured.\n\n" +
+                        "Regenerating all secrets on an existing installation can break database authentication (PostgreSQL roles are not updated automatically and require coordinated ALTER ROLE statements) and can permanently make existing encrypted product notes unreadable if previous PENELOPE_ENCRYPTION_KEYS are removed.\n\n" +
+                        "Yes: Rotate the AES-256-GCM encryption key safely (keeps old keys and DB passwords, creates backup)\n" +
+                        "No: Open .env in Notepad to inspect or edit manually\n" +
+                        "Cancel: Close without changes",
+                        "Existing .env Detected",
+                        MessageBoxButtons.YesNoCancel,
+                        MessageBoxIcon.Warning);
+
+                    if (choice == DialogResult.Yes)
+                    {
+                        RotateEncryptionKeyInteractive();
+                    }
+                    else if (choice == DialogResult.No)
+                    {
+                        OpenEnvFile();
+                    }
+                    return;
+                }
+            }
+
+            string adminPass;
+            string backupPath;
+            string err;
+            if (!InitEnvFileCore(_appRoot, _isReleaseBundle, overwriteConfigured, out adminPass, out backupPath, out err))
+            {
+                AppendLog(_logSystem, "ERROR: " + err, LogTextError);
+                MessageBox.Show(err, "Init .env", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(backupPath))
+            {
+                AppendLog(_logSystem, "Backed up previous .env to " + Path.GetFileName(backupPath) + ".", LogTextInfo);
+            }
             AppendLog(_logSystem, "Initialized .env with cryptographically random secrets.", LogTextInfo);
 
             string summary = "Saved configured .env with fresh 256-bit cryptographic secrets.\n\n";
-            if (replacedAdminPass)
+            if (!string.IsNullOrEmpty(backupPath))
+            {
+                summary += "Previous .env backup: " + Path.GetFileName(backupPath) + "\n\n";
+            }
+            if (!string.IsNullOrEmpty(adminPass))
             {
                 summary += "Initial Admin Login (saved in .env):\n  Email: admin@penelope.local\n  Password: " + adminPass + "\n\n";
             }
@@ -943,6 +1313,7 @@ namespace PenelopeControlPanel
                 string status = res.StdOut.Trim().ToLowerInvariant();
                 if (status == "healthy") return "healthy";
                 if (status == "starting") return "starting";
+                if (status == "unhealthy") return "unhealthy";
                 return "stopped";
             }
             string err = (res.StdErr ?? string.Empty).ToLowerInvariant();
@@ -1077,20 +1448,31 @@ namespace PenelopeControlPanel
                 return false;
             }
 
-            AppendLog(_logSystem, "Waiting for penelope_postgres to become healthy...", LogTextDefault);
-            for (int i = 0; i < 30; i++)
+            AppendLog(_logSystem, "Waiting for penelope_postgres to become healthy (up to " + PostgresReadyTimeoutSeconds + "s)...", LogTextDefault);
+            for (int i = 1; i <= PostgresReadyTimeoutSeconds; i++)
             {
                 string health = await CheckPostgresHealthAsync();
                 if (health == "healthy")
                 {
-                    AppendLog(_logSystem, "PostgreSQL 16 is healthy.", LogTextInfo);
+                    AppendLog(_logSystem, "PostgreSQL 16 is healthy (" + i + "s).", LogTextInfo);
+                    SetActiveJobText("PostgreSQL ready");
                     await PollStatusAsync();
                     return true;
+                }
+                if (health == "unhealthy")
+                {
+                    AppendLog(_logSystem, "PostgreSQL container reported unhealthy. Check Docker & Tools logs.", LogTextError);
+                    return false;
+                }
+                SetActiveJobText("Waiting for PostgreSQL (" + i + "s/" + PostgresReadyTimeoutSeconds + "s)...");
+                if (i % 10 == 0)
+                {
+                    AppendLog(_logSystem, "Still waiting for penelope_postgres (" + i + "s/" + PostgresReadyTimeoutSeconds + "s, state=" + health + ")...", LogTextDefault);
                 }
                 await Task.Delay(1000);
             }
 
-            AppendLog(_logSystem, "Timed out waiting for PostgreSQL health check.", LogTextError);
+            AppendLog(_logSystem, "Timed out after " + PostgresReadyTimeoutSeconds + "s waiting for PostgreSQL health check.", LogTextError);
             return false;
         }
 
@@ -1550,17 +1932,20 @@ namespace PenelopeControlPanel
                     using (Process p = Process.Start(psi))
                     {
                         if (p == null) return res;
-                        string stdout = p.StandardOutput.ReadToEnd();
-                        string stderr = p.StandardError.ReadToEnd();
+                        // read stdout/stderr asynchronously so WaitForExit enforces timeoutMs independently
+                        Task<string> outTask = p.StandardOutput.ReadToEndAsync();
+                        Task<string> errTask = p.StandardError.ReadToEndAsync();
                         if (!p.WaitForExit(timeoutMs))
                         {
                             try { p.Kill(); } catch { }
+                            try { Task.WhenAll(outTask, errTask).Wait(500); } catch { }
                             res.StdErr = "timeout";
                             return res;
                         }
+                        try { Task.WhenAll(outTask, errTask).Wait(1000); } catch { }
                         res.ExitCode = p.ExitCode;
-                        res.StdOut = stdout;
-                        res.StdErr = stderr;
+                        res.StdOut = outTask.Status == TaskStatus.RanToCompletion ? outTask.Result : string.Empty;
+                        res.StdErr = errTask.Status == TaskStatus.RanToCompletion ? errTask.Result : string.Empty;
                     }
                 }
                 catch (Exception ex)

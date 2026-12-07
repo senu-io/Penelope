@@ -1,6 +1,8 @@
 import {
   encodeCode128B,
   encodeQrMatrix,
+  isValidCode128BValue,
+  QR_MAX_BYTES,
   qrMatrixToPath,
   renderCode128Svg,
   renderQrSvg,
@@ -28,17 +30,17 @@ describe('Code-128B encoder', () => {
     expect(svg).toContain('<rect');
   });
 
-  it('produces distinct patterns for different codes and handles empty/non-ascii safely', () => {
+  it('produces distinct patterns for different codes and rejects empty or non-ascii values', () => {
     const a = renderCode128Svg('SKU-001');
     const b = renderCode128Svg('SKU-002');
     expect(a).not.toBe(b);
 
-    const emptySpec = encodeCode128B('   ');
-    expect(emptySpec.value).toBe('N/A');
-    expect(emptySpec.bars.length).toBeGreaterThan(0);
+    expect(isValidCode128BValue('SKU-001')).toBe(true);
+    expect(isValidCode128BValue('   ')).toBe(false);
+    expect(isValidCode128BValue('SKU-€1')).toBe(false);
 
-    const nonAscii = encodeCode128B('SKU-€1');
-    expect(nonAscii.value).toBe('SKU-?1');
+    expect(() => encodeCode128B('   ')).toThrow(/empty/i);
+    expect(() => encodeCode128B('SKU-€1')).toThrow(/ASCII/i);
   });
 });
 
@@ -82,5 +84,34 @@ describe('QR encoder', () => {
     assertFinderPattern(matrix.modules, 0, matrix.size - 7);
     assertFinderPattern(matrix.modules, matrix.size - 7, 0);
     expect(matrix.modules[4 * matrix.version + 9][8]).toBe(true);
+  });
+
+  it('encodes max-length SKU + barcode + bin payloads into Version 10 with version info bits', () => {
+    const maxSku = 'S'.repeat(64);
+    const maxBc = 'B'.repeat(64);
+    const maxBin = 'Z'.repeat(64);
+    const payload = `SKU:${maxSku}|BC:${maxBc}|BIN:${maxBin}`; // 205 bytes
+    const matrix = encodeQrMatrix(payload);
+
+    expect(matrix.version).toBe(10);
+    expect(matrix.size).toBe(57);
+    assertFinderPattern(matrix.modules, 0, 0);
+    assertFinderPattern(matrix.modules, 0, matrix.size - 7);
+    assertFinderPattern(matrix.modules, matrix.size - 7, 0);
+
+    // verify 18-bit bch(18,6) version info bits (0x0A4D3) in both top-right and bottom-left blocks
+    const expectedV10Bits = 0x0a4d3;
+    for (let i = 0; i < 18; i += 1) {
+      const bit = ((expectedV10Bits >>> i) & 1) === 1;
+      const r = Math.floor(i / 3);
+      const c = i % 3;
+      expect(matrix.modules[r][matrix.size - 11 + c]).toBe(bit);
+      expect(matrix.modules[matrix.size - 11 + c][r]).toBe(bit);
+    }
+  });
+
+  it('throws instead of silently truncating payloads larger than Version 12 capacity', () => {
+    const oversized = 'A'.repeat(QR_MAX_BYTES + 10);
+    expect(() => encodeQrMatrix(oversized)).toThrow(/exceeds maximum capacity/i);
   });
 });

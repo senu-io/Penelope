@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# penelope interactive linux control panel (v1.0.0-alpha.2)
+# penelope interactive linux control panel (v1.0.0-alpha.3)
 # auto-detects pre-built release bundles vs source checkouts
 
 set -u
+
+APP_VERSION="v1.0.0-alpha.3"
+POSTGRES_WAIT_SECONDS=90
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ROOT=""
@@ -98,6 +101,7 @@ check_postgres_status() {
     case "${out}" in
       healthy) echo "healthy" ;;
       starting) echo "starting" ;;
+      unhealthy) echo "unhealthy" ;;
       *) echo "stopped" ;;
     esac
   else
@@ -150,7 +154,91 @@ check_frontend_status() {
   fi
 }
 
+backup_env_file() {
+  local target="$1"
+  local stamp backup seq
+  stamp="$(date +%Y%m%d_%H%M%S)"
+  backup="${target}.bak.${stamp}"
+  seq=1
+  while [[ -e "${backup}" ]]; do
+    backup="${target}.bak.${stamp}_${seq}"
+    seq=$((seq + 1))
+  done
+  cp "${target}" "${backup}"
+  chmod 600 "${backup}" 2>/dev/null || true
+  echo "${backup}"
+}
+
+rotate_encryption_key() {
+  local target="${APP_ROOT}/.env"
+  if [[ ! -f "${target}" ]]; then
+    echo "${C_RED}[error]${C_RESET} .env does not exist yet. run --init-env or option 5 first."
+    return 1
+  fi
+  if grep -q 'CHANGE_ME_GENERATE_64_HEX_CHAR_KEY_WITH_OPENSSL_RAND_HEX_32' "${target}"; then
+    echo "${C_RED}[error]${C_RESET} PENELOPE_ENCRYPTION_KEYS still contains a placeholder. initialize .env first."
+    return 1
+  fi
+
+  local existing_keys
+  existing_keys="$(grep -E '^PENELOPE_ENCRYPTION_KEYS=' "${target}" | tail -n 1 | cut -d '=' -f 2- | tr -d '\r')"
+  if [[ -z "${existing_keys}" ]]; then
+    echo "${C_RED}[error]${C_RESET} could not find PENELOPE_ENCRYPTION_KEYS in ${target}."
+    return 1
+  fi
+
+  local max_id=0 entry id
+  IFS=',' read -r -a entries <<< "${existing_keys}"
+  for entry in "${entries[@]}"; do
+    id="${entry%%:*}"
+    if [[ ! "${id}" =~ ^[0-9]+$ || "${id}" -le 0 ]]; then
+      echo "${C_RED}[error]${C_RESET} invalid key entry in PENELOPE_ENCRYPTION_KEYS: ${entry}"
+      return 1
+    fi
+    if (( id > max_id )); then
+      max_id="${id}"
+    fi
+  done
+
+  local next_id=$((max_id + 1))
+  local next_key
+  next_key="$(rand_hex 32)"
+  local backup
+  backup="$(backup_env_file "${target}")"
+
+  local tmp="${target}.tmp.$$"
+  local saw_active=0
+  local line
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line%$'\r'}"
+    if [[ "${line}" == PENELOPE_ENCRYPTION_KEYS=* ]]; then
+      printf 'PENELOPE_ENCRYPTION_KEYS=%s,%s:%s\n' "${existing_keys}" "${next_id}" "${next_key}" >> "${tmp}"
+    elif [[ "${line}" == PENELOPE_ACTIVE_KEY_ID=* ]]; then
+      printf 'PENELOPE_ACTIVE_KEY_ID=%s\n' "${next_id}" >> "${tmp}"
+      saw_active=1
+    else
+      printf '%s\n' "${line}" >> "${tmp}"
+    fi
+  done < "${target}"
+
+  if [[ "${saw_active}" -eq 0 ]]; then
+    printf 'PENELOPE_ACTIVE_KEY_ID=%s\n' "${next_id}" >> "${tmp}"
+  fi
+
+  chmod 600 "${tmp}" 2>/dev/null || true
+  mv "${tmp}" "${target}"
+
+  echo "${C_GREEN}[ok]${C_RESET} rotated encryption key to PENELOPE_ACTIVE_KEY_ID=${next_id} (previous keys preserved)."
+  echo "     backup saved to: $(basename "${backup}")"
+  echo "     restart penelope-backend to activate the new key."
+}
+
 init_env_file() {
+  local non_interactive=0
+  if [[ "${1:-}" == "--non-interactive" ]]; then
+    non_interactive=1
+  fi
+
   local sample="${APP_ROOT}/.sample_env.env"
   local target="${APP_ROOT}/.env"
 
@@ -160,15 +248,48 @@ init_env_file() {
   fi
 
   local src="${sample}"
+  local backup=""
   if [[ -f "${target}" ]]; then
     if grep -q 'CHANGE_ME_' "${target}"; then
-      read -r -p ".env exists with CHANGE_ME_ placeholders. Fill remaining placeholders? [y/N]: " ans
-      [[ "${ans}" =~ ^[Yy]$ ]] || return 0
+      if [[ "${non_interactive}" -eq 0 ]]; then
+        read -r -p ".env exists with CHANGE_ME_ placeholders. Back up and fill remaining placeholders? [y/N]: " ans
+        [[ "${ans}" =~ ^[Yy]$ ]] || return 0
+      fi
+      backup="$(backup_env_file "${target}")"
       src="${target}"
     else
-      read -r -p ".env already exists with custom values. Overwrite from .sample_env.env? [y/N]: " ans
-      [[ "${ans}" =~ ^[Yy]$ ]] || return 0
-      src="${sample}"
+      if [[ "${non_interactive}" -eq 1 ]]; then
+        echo "${C_TEAL}[info]${C_RESET} .env is already configured; leaving existing secrets unchanged."
+        return 0
+      fi
+      echo "${C_AMBER}[warn]${C_RESET} .env is already configured."
+      echo "       changing postgres passwords in .env does not update existing roles in the data volume"
+      echo "       (that requires coordinated ALTER ROLE statements; never use 'docker compose down -v' as a routine fix)."
+      echo "       replacing PENELOPE_ENCRYPTION_KEYS without keeping old keys makes existing encrypted notes unreadable."
+      echo ""
+      echo "  r) Rotate AES-256-GCM encryption key safely (keeps old keys and DB passwords)"
+      echo "  o) Full overwrite from .sample_env.env (creates backup first)"
+      echo "  c) Cancel"
+      read -r -p "Choose action [r/o/C]: " env_choice
+      case "${env_choice}" in
+        r|R)
+          rotate_encryption_key
+          return $?
+          ;;
+        o|O)
+          read -r -p "Type OVERWRITE to confirm replacing .env from .sample_env.env: " confirm_word
+          if [[ "${confirm_word}" != "OVERWRITE" ]]; then
+            echo "${C_TEAL}[info]${C_RESET} cancelled; .env unchanged."
+            return 0
+          fi
+          backup="$(backup_env_file "${target}")"
+          src="${sample}"
+          ;;
+        *)
+          echo "${C_TEAL}[info]${C_RESET} cancelled; .env unchanged."
+          return 0
+          ;;
+      esac
     fi
   fi
 
@@ -208,6 +329,9 @@ init_env_file() {
   mv "${tmp}" "${target}"
 
   echo "${C_GREEN}[ok]${C_RESET} generated ${target} with fresh 256-bit secrets."
+  if [[ -n "${backup}" ]]; then
+    echo "     previous .env backup:   $(basename "${backup}")"
+  fi
   if [[ "${has_admin_placeholder}" -eq 1 ]]; then
     echo "     initial admin email:    admin@penelope.local"
     echo "     initial admin password: ${admin_pass}"
@@ -229,18 +353,28 @@ start_postgres() {
   echo "${C_TEAL}[info]${C_RESET} starting postgres (docker compose up -d)..."
   (cd "${APP_ROOT}" && docker compose up -d) || return 1
 
-  echo -n "${C_TEAL}[info]${C_RESET} waiting for penelope_postgres health"
-  local i
-  for i in $(seq 1 30); do
-    if [[ "$(check_postgres_status)" == "healthy" ]]; then
-      echo " ready!"
+  echo -n "${C_TEAL}[info]${C_RESET} waiting for penelope_postgres health (up to ${POSTGRES_WAIT_SECONDS}s)"
+  local i cur_st
+  for i in $(seq 1 "${POSTGRES_WAIT_SECONDS}"); do
+    cur_st="$(check_postgres_status)"
+    if [[ "${cur_st}" == "healthy" ]]; then
+      echo " ready (${i}s)."
       return 0
     fi
-    echo -n "."
+    if [[ "${cur_st}" == "unhealthy" ]]; then
+      echo ""
+      echo "${C_RED}[error]${C_RESET} penelope_postgres reported unhealthy."
+      return 1
+    fi
+    if (( i % 5 == 0 )); then
+      echo -n " (${i}s)"
+    else
+      echo -n "."
+    fi
     sleep 1
   done
   echo ""
-  echo "${C_RED}[error]${C_RESET} timed out waiting for postgres health check."
+  echo "${C_RED}[error]${C_RESET} timed out after ${POSTGRES_WAIT_SECONDS}s waiting for postgres health check."
   return 1
 }
 
@@ -406,7 +540,7 @@ print_banner() {
   fe_st="$(check_frontend_status)"
 
   clear 2>/dev/null || true
-  echo "${C_BOLD}${C_TEAL}Penelope Control Panel v1.0.0-alpha.2 (Linux)${C_RESET}"
+  echo "${C_BOLD}${C_TEAL}Penelope Control Panel ${APP_VERSION} (Linux)${C_RESET}"
   echo "${C_DIM}Root: ${APP_ROOT} | Layout: $( [[ ${IS_RELEASE_BUNDLE} -eq 1 ]] && echo 'Release Bundle' || echo 'Source Repo' )${C_RESET}"
   echo "----------------------------------------------------------------"
   printf "  Postgres: %-10s | Backend :8080: %-10s | UI: %-10s\n" "${db_st}" "${be_st}" "${fe_st}"
@@ -416,7 +550,8 @@ print_banner() {
   echo "  2) Stop Managed Stack (keeps Postgres running)"
   echo "  3) Start / Stop / Reset PostgreSQL"
   echo "  4) Open App URL"
-  echo "  5) Initialize .env (1-Click Auto-Secrets)"
+  echo "  5) Initialize .env (Safe Auto-Secrets)"
+  echo "  k) Rotate AES-256-GCM Encryption Key (Safe)"
   echo "  6) Tail Server Log"
   if [[ "${IS_RELEASE_BUNDLE}" -eq 0 ]]; then
     echo "  7) Tail Frontend Log"
@@ -427,6 +562,36 @@ print_banner() {
   echo "  r) Refresh Status        q) Quit"
   echo ""
 }
+
+# non-interactive cli subcommands for scripted setup and ci smoke tests
+if [[ $# -gt 0 ]]; then
+  case "$1" in
+    --init-env)
+      init_env_file --non-interactive
+      exit $?
+      ;;
+    --rotate-key)
+      rotate_encryption_key
+      exit $?
+      ;;
+    --start-postgres)
+      start_postgres
+      exit $?
+      ;;
+    --check)
+      echo "version=${APP_VERSION} root=${APP_ROOT} release_bundle=${IS_RELEASE_BUNDLE}"
+      exit 0
+      ;;
+    --help|-h)
+      echo "Usage: $0 [--init-env | --rotate-key | --start-postgres | --check]"
+      exit 0
+      ;;
+    *)
+      echo "${C_RED}[error]${C_RESET} unknown option: $1"
+      exit 2
+      ;;
+  esac
+fi
 
 while true; do
   print_banner
@@ -446,6 +611,7 @@ while true; do
       ;;
     4) open_app; pause_prompt ;;
     5) init_env_file; pause_prompt ;;
+    k|K) rotate_encryption_key; pause_prompt ;;
     6) tail_log "${BACKEND_LOG}" "server" ;;
     7)
       if [[ "${IS_RELEASE_BUNDLE}" -eq 0 ]]; then

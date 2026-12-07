@@ -274,10 +274,10 @@ pub fn validate_barcode(raw: Option<&str>) -> Result<Option<String>, AppError> {
         return Ok(None);
     }
     let len = trimmed.chars().count();
-    if !(4..=64).contains(&len) || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if !(4..=64).contains(&len) || !trimmed.chars().all(|c| c.is_ascii_graphic()) {
         return Err(AppError::validation(
             "INVALID_BARCODE",
-            "Barcode must be 4 to 64 characters without spaces or control characters.",
+            "Barcode must be 4 to 64 printable ASCII characters without spaces.",
         ));
     }
     Ok(Some(trimmed.to_string()))
@@ -1162,6 +1162,7 @@ mod tests {
         );
         assert!(validate_barcode(Some("123")).is_err());
         assert!(validate_barcode(Some("bad code")).is_err());
+        assert!(validate_barcode(Some("SKU-€1")).is_err());
 
         assert_eq!(validate_category_code("  fast-01 ").unwrap(), "FAST-01");
         assert!(validate_category_code("bad code!").is_err());
